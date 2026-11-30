@@ -7,6 +7,14 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Setup starts a container engine that is installed but not running,
+  instead of stopping with "no usable container engine": Docker Desktop
+  on macOS and Windows, a stopped Podman machine on macOS, and on Linux
+  the Docker service through systemd (rootless Docker, Docker Desktop, or
+  the system service, where systemd asks for a password itself). A Podman
+  machine that doesn't exist yet is not created.
+
 ## [1.8.7]
 
 ### Fixed

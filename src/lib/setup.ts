@@ -35,6 +35,7 @@ import {
   nameOf,
   rememberEngine,
   removeAllBoxes,
+  startStoppedEngine,
   removeBox,
   spawnProgram,
 } from "./engine.ts";
@@ -312,6 +313,10 @@ export async function setup(options: SetupOptions): Promise<void> {
   } catch {
     // Not there.
   }
+  // An engine that is installed but stopped (Docker Desktop not opened,
+  // a stopped Podman machine, the Docker service not running) is started
+  // rather than reported as missing.
+  startStoppedEngine();
   try {
     initEngine(true);
   } catch {

@@ -6,11 +6,12 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_FILE_DIR, setting } from "./config.ts";
 import { VERSION } from "./version.ts";
-import { isMac, isWindows } from "./platform.ts";
-import { die, warn } from "./output.ts";
+import { isLinux, isMac, isWindows } from "./platform.ts";
+import { die, say, warn } from "./output.ts";
 import { findCommand, hasCommand } from "./which.ts";
 
 export type EngineMode = "podman" | "docker" | "docker-rootless";
@@ -180,6 +181,158 @@ function detectMode(): EngineMode | null {
     return dockerIsRootless() ? "docker-rootless" : "docker";
   }
   return null;
+}
+
+/** A way to start an engine that is installed but not running. */
+interface StartPlan {
+  /** What is being started, for the messages. */
+  label: string;
+  /** The command that starts it. */
+  argv: string[];
+  /** Left running on its own (an app), rather than waited for. */
+  detached: boolean;
+  /** How long to wait for the engine to answer once started, in seconds. */
+  wait: number;
+}
+
+/**
+ * The engines to consider, in the order detectMode() prefers them, or
+ * only the one ORCA_BOX_ENGINE asks for.
+ */
+function wantedEngines(): Array<"podman" | "docker"> {
+  const wanted = process.env.ORCA_BOX_ENGINE ?? "";
+  if (wanted === "podman" || wanted === "docker") return [wanted];
+  return podmanSupported() ? ["podman", "docker"] : ["docker"];
+}
+
+/** Does a systemd unit by this name exist (for the user, or the system)? */
+function hasUnit(unit: string, user: boolean): boolean {
+  if (!hasCommand("systemctl")) return false;
+  const args = user ? ["--user", "cat", unit] : ["cat", unit];
+  return commandWorks("systemctl", args);
+}
+
+/** The first of these files that is there, or "". */
+function firstExisting(paths: string[]): string {
+  return paths.find((path) => existsSync(path)) ?? "";
+}
+
+/**
+ * How to start an installed engine on this machine, or null when there is
+ * nothing to start: rootless Podman on Linux has no daemon, so when it
+ * fails it is broken rather than stopped.
+ */
+export function startPlan(bin: "podman" | "docker"): StartPlan | null {
+  if (!hasCommand(bin)) return null;
+  if (bin === "podman") {
+    // Only macOS runs Podman in a machine that has to be started. A
+    // machine that doesn't exist yet is not made here: that downloads a
+    // whole virtual machine, which is the user's call.
+    if (!isMac()) return null;
+    const machines = runCapturedQuiet("podman", ["machine", "list", "--format", "{{.Name}}"]);
+    if (!machines.trim()) return null;
+    return { label: "the Podman machine", argv: ["podman", "machine", "start"], detached: false, wait: 60 };
+  }
+  if (isMac()) {
+    const app = firstExisting([
+      "/Applications/Docker.app",
+      join(homedir(), "Applications", "Docker.app"),
+    ]);
+    if (!app) return null;
+    return { label: "Docker Desktop", argv: ["open", "-g", app], detached: false, wait: 180 };
+  }
+  if (isWindows()) {
+    const roots = [process.env.ProgramFiles, process.env.ProgramW6432, "C:\\Program Files"];
+    const exe = firstExisting(
+      roots.filter((root): root is string => !!root).map((root) =>
+        join(root, "Docker", "Docker", "Docker Desktop.exe"),
+      ),
+    );
+    if (!exe) return null;
+    return { label: "Docker Desktop", argv: [exe], detached: true, wait: 180 };
+  }
+  if (isLinux()) {
+    // Rootless Docker and Docker Desktop are the user's own services; the
+    // system daemon is started through systemd, which asks for a password
+    // itself (polkit) when one is needed -- no sudo.
+    if (hasUnit("docker.service", true)) {
+      return { label: "rootless Docker", argv: ["systemctl", "--user", "start", "docker.service"], detached: false, wait: 30 };
+    }
+    if (hasUnit("docker-desktop.service", true)) {
+      return { label: "Docker Desktop", argv: ["systemctl", "--user", "start", "docker-desktop.service"], detached: false, wait: 180 };
+    }
+    if (hasUnit("docker.service", false)) {
+      return { label: "the Docker service", argv: ["systemctl", "start", "docker.service"], detached: false, wait: 30 };
+    }
+  }
+  return null;
+}
+
+/** Can this engine be used right now? */
+function engineAnswers(bin: "podman" | "docker"): boolean {
+  return commandWorks(bin, ["info"]);
+}
+
+/** Wait for an engine to answer, up to some seconds. */
+function waitForEngine(bin: "podman" | "docker", seconds: number): boolean {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    if (engineAnswers(bin)) return true;
+    Bun.sleepSync(2000);
+  }
+  return engineAnswers(bin);
+}
+
+/**
+ * Start a container engine that is installed but not running.
+ *
+ * Used by the setup, before the engine is picked: Docker Desktop that
+ * hasn't been opened, a Podman machine that is stopped, a Docker service
+ * that isn't enabled. Nothing is done when an engine already works. When
+ * none can be started, the engine's own help (engineHelp) says what to do.
+ */
+export function startStoppedEngine(): void {
+  const engines = wantedEngines();
+  if (engines.some(engineAnswers)) return;
+  for (const bin of engines) {
+    const plan = startPlan(bin);
+    if (!plan) continue;
+    say(`Starting ${plan.label}`);
+    let started = false;
+    try {
+      if (plan.detached) {
+        Bun.spawn(plan.argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();
+        started = true;
+      } else {
+        // The terminal is passed through, so a password prompt (polkit)
+        // and the engine's own errors reach the user.
+        const proc = Bun.spawnSync(plan.argv, { stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        started = proc.exitCode === 0;
+      }
+    } catch (err) {
+      warn(`couldn't start ${plan.label}: ${(err as Error).message}`);
+      continue;
+    }
+    if (!started) {
+      warn(`couldn't start ${plan.label} (${plan.argv.join(" ")} failed)`);
+      continue;
+    }
+    if (waitForEngine(bin, plan.wait)) {
+      say(`${plan.label} is running`);
+      return;
+    }
+    warn(`${plan.label} was started but ${bin} didn't answer within ${plan.wait} seconds`);
+  }
+}
+
+/** Run a command and return its output, "" if it can't be run. Nothing is shown. */
+function runCapturedQuiet(bin: string, args: string[]): string {
+  try {
+    const proc = spawnProgram(bin, args, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    return proc && proc.exitCode === 0 ? new TextDecoder().decode(proc.stdout) : "";
+  } catch {
+    return "";
+  }
 }
 
 /**
