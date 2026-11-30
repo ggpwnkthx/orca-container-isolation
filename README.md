@@ -263,10 +263,13 @@ It is a rootless Podman of the box's own, and it is only offered when
 the host runs Podman, rootless: the containers in the box stay inside
 the user namespace the host's Podman made for the box, so they never
 own anything outside your own range of subordinate ids. To let it map
-users, the box keeps `CAP_SETUID` and `CAP_SETGID` (for the setuid
-`newuidmap`), goes without `no-new-privileges`, and has SELinux labels
-turned off; it gets `/dev/fuse` and `/dev/net/tun` when the host has
-them. That is a bigger kernel surface than a box without it: turn it off with
+users, the box's processes keep `CAP_SETUID` and `CAP_SETGID` (for
+`newuidmap` and `newgidmap`; an agent can use them to switch to any user
+inside the box), and the box goes without `no-new-privileges`. Its
+SELinux labels are off, and the masked and read-only paths in its
+`/proc` are unmasked, because the inner runtime cannot mount a `/proc`
+of its own otherwise; it gets `/dev/fuse` and `/dev/net/tun` when the
+host has them. That is a bigger kernel surface than a box without it: turn it off with
 `orca-box setup --no-nested` (or `ORCA_BOX_NESTED=0`), and the boxes go
 back to no capabilities at all and `no-new-privileges`.
 

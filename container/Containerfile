@@ -127,8 +127,16 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 #
 # The node user gets the usual range of subordinate ids, which fits
 # inside the user namespace the host's rootless Podman gives the box.
-# The box has no cgroups of its own to manage and no journald, so the
-# inner containers go without both.
+#
+# newuidmap and newgidmap lose their setuid bit. Run as root in the box,
+# they cannot open the target's uid_map: it belongs to the box's user,
+# and the box has no CAP_DAC_OVERRIDE. Run as the box's user, they open
+# it as its owner, and write it with the CAP_SETUID and CAP_SETGID the
+# box hands its processes.
+#
+# The box has no cgroups of its own to manage, no journald, and a
+# read-only /proc/sys, so the inner containers go without cgroups,
+# journald and Podman's default sysctls.
 ARG ORCA_BOX_NESTED=0
 RUN set -eux; \
     if [ "$ORCA_BOX_NESTED" = "1" ]; then \
@@ -138,7 +146,8 @@ RUN set -eux; \
       rm -rf /var/lib/apt/lists/*; \
       printf 'node:1:999\nnode:1001:64535\n' > /etc/subuid; \
       cp /etc/subuid /etc/subgid; \
-      printf '[containers]\ncgroups = "disabled"\nlog_driver = "k8s-file"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
+      chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap; \
+      printf '[containers]\ncgroups = "disabled"\ndefault_sysctls = []\nlog_driver = "k8s-file"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
         > /etc/containers/containers.conf; \
       touch /etc/containers/nodocker; \
     fi

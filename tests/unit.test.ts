@@ -189,6 +189,10 @@ describe("the agent image", () => {
     expect(text).toContain('if [ "$ORCA_BOX_NESTED" = "1" ]');
     expect(text).toContain("podman podman-docker docker-compose");
     expect(text).toContain("node:1:999");
+    // Setuid helpers can't open uid_map without CAP_DAC_OVERRIDE, and
+    // the box's /proc/sys is read-only.
+    expect(text).toContain("chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap");
+    expect(text).toContain("default_sysctls = []");
   });
 
   test("the GitHub CLI comes from a repository, not a tarball", async () => {
@@ -466,6 +470,8 @@ describe("running a box", () => {
     expect(log).toContain("--cap-add=SETUID,SETGID");
     expect(log).not.toContain("no-new-privileges");
     expect(log).toContain("--security-opt label=disable");
+    // A fresh procfs for the inner containers needs an unmasked /proc.
+    expect(log).toContain("--security-opt unmask=/proc/*");
     // A socket for testcontainers and docker-compose, and storage of the
     // box's own.
     expect(log).toContain("-e DOCKER_HOST=unix:///tmp/run-1000/podman/podman.sock");

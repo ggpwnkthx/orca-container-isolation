@@ -7,6 +7,17 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Nested containers start. In 1.8.1 the box's Podman could not start a
+  container at all: the setuid `newuidmap` could not open `uid_map`
+  (root in the box has no `CAP_DAC_OVERRIDE`), crun could not set
+  Podman's default sysctls in a read-only `/proc/sys`, and the kernel
+  refused a fresh `/proc` while the box's `/proc` had masked paths. The
+  image's `newuidmap`/`newgidmap` lose their setuid bit and run with the
+  capabilities the box hands its processes, the image clears
+  `default_sysctls`, and a nested box gets `--security-opt
+  unmask=/proc/*`. Rebuild the image (`orca-box update --agents`).
+
 ## [1.8.1]
 
 ### Fixed

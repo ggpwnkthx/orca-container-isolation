@@ -251,8 +251,12 @@ function nestedWanted(image: string): boolean {
  * rootless Podman of the box's own (ORCA_BOX_NESTED=1).
  *
  * Rootless Podman maps the box's user onto a range of subordinate ids
- * with newuidmap, a setuid program: so the box keeps CAP_SETUID and
- * CAP_SETGID in its bounding set and goes without no-new-privileges.
+ * with newuidmap and newgidmap, which need CAP_SETUID and CAP_SETGID:
+ * the box keeps those two (Podman hands them to the box's processes) and
+ * goes without no-new-privileges. The inner runtime mounts a procfs of
+ * its own, which the kernel refuses while paths in the box's /proc are
+ * masked or read-only, so they are unmasked; in the box's user namespace
+ * they give nothing a box without them lacks.
  * Everything stays inside the user namespace the host's rootless Podman
  * made for the box, which is why this is only offered on Podman hosts.
  * SELinux labels are off for the box, because the containers in it
@@ -269,6 +273,8 @@ export function nestedArgs(name: string): string[] {
     "--cap-add=SETUID,SETGID",
     "--security-opt",
     "label=disable",
+    "--security-opt",
+    "unmask=/proc/*",
     "-e",
     `XDG_RUNTIME_DIR=${NESTED_RUN}`,
     "-e",
