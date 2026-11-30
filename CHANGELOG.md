@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.1]
+
 ### Fixed
 - `orca-box setup` removes running boxes after it builds the agent image,
   as `orca-box setup --update` already did, so they use the new image.
