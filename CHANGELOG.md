@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.9.0]
+
 ### Added
 - Bun (and bunx) in the agent image, from Bun's own npm package, so the
   newest release comes with every rebuild.
