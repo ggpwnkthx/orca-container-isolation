@@ -7,6 +7,24 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.7]
+
+### Fixed
+- On Windows, setup sets Orca's agent commands again. When Orca wasn't
+  already running, setup started it and waited for it to exit, so the
+  settings step never ran while Orca was open. Orca is now started and
+  left to run.
+- Setup says when Orca isn't running and its settings were left alone,
+  instead of saying nothing.
+- An agent Orca refuses to change no longer stops the others. The
+  refusal and its reason are said for that agent, the rest are still
+  changed, and the output shows which ones were.
+- `configure-orca` warns when it can't read Orca's current agent
+  commands. They can't be saved then, so `--unset` would put back the
+  defaults rather than them.
+- Uninstall gives Orca's reason when it can't reset the agent commands,
+  instead of always saying Orca couldn't be reached.
+
 ## [1.8.6]
 
 ### Fixed
