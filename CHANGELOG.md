@@ -7,6 +7,14 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- A box with nested containers goes idle after testcontainers has run in
+  it. Podman 4.3 leaves the `conmon` of an exec session behind for good
+  when the container is removed while the exec runs, which testcontainers'
+  port check does every time, and the idle check counted those as
+  containers still running. The idle check now ends a `conmon` whose
+  container is gone.
+
 ## [1.8.3]
 
 ### Fixed

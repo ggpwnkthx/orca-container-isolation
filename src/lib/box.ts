@@ -648,11 +648,22 @@ while :; do
   [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
   # Idle: nothing runs but this script, and Podman's own service, pause
   # process and network helper. A container started in the box (its
-  # conmon) counts.
+  # conmon) counts -- unless the container is gone: Podman 4.3 leaves the
+  # conmons of exec sessions behind when a container is removed while
+  # they run (testcontainers does that), and those orphans are ended.
   busy=0
   for p in /proc/[0-9]*; do
     [ "\${p#/proc/}" = 1 ] && continue
     comm=""; read -r comm < "$p/comm" 2>/dev/null
+    if [ "$comm" = conmon ] && [ -n "$ORCA_BOX_CONTAINERS" ]; then
+      cid=""; mapfile -d '' -t args < "$p/cmdline" 2>/dev/null
+      for ((i = 0; i + 1 < \${#args[@]}; i++)); do
+        [ "\${args[i]}" = -c ] && { cid=\${args[i+1]}; break; }
+      done
+      if [ -n "$cid" ] && [ ! -d "$ORCA_BOX_CONTAINERS/overlay-containers/$cid" ]; then
+        kill "\${p#/proc/}" 2>/dev/null; continue
+      fi
+    fi
     case "$comm" in podman|"podman pause"|catatonit|slirp4netns|"") ;; *) busy=1; break ;; esac
   done
   if [ "$busy" = 0 ]; then idle=$((idle + 1)); else idle=0; fi

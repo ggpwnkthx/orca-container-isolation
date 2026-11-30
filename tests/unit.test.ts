@@ -487,6 +487,9 @@ describe("running a box", () => {
     expect(log).toContain("podman system service");
     // Rootless Podman reads rootless_storage_path, not graphroot.
     expect(log).toContain("rootless_storage_path");
+    // Podman 4.3 leaves exec sessions' conmons behind when a container is
+    // removed under them: the idle check ends those orphans.
+    expect(log).toContain('[ ! -d "$ORCA_BOX_CONTAINERS/overlay-containers/$cid" ]');
   });
 
   test("ORCA_BOX_NESTED=0 turns nested containers off", () => {
