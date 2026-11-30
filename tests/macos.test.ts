@@ -19,8 +19,9 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { macAppPaths, removeMacApp } from "../src/lib/macapp.ts";
+import { isZipFile, macAppPaths, removeMacApp } from "../src/lib/macapp.ts";
 import { isWindows } from "../src/lib/platform.ts";
+import { hasCommand } from "../src/lib/which.ts";
 
 const MOCKS = join(import.meta.dir, "mocks");
 
@@ -80,9 +81,9 @@ afterAll(() => {
 });
 
 /** Run the macOS installer with the stand-in tools on the PATH. */
-function install(): { output: string; code: number } {
+function install(file = image): { output: string; code: number } {
   const proc = Bun.spawnSync(
-    [process.execPath, join(MOCKS, "mac-install.ts"), image],
+    [process.execPath, join(MOCKS, "mac-install.ts"), file],
     {
       env: {
         ...process.env,
@@ -102,6 +103,15 @@ function install(): { output: string; code: number } {
   };
 }
 
+describe("telling a zip from a disk image", () => {
+  test("a zip is known by its first bytes, not its name", () => {
+    const zip = join(work, "looks-like-anything");
+    writeFileSync(zip, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]));
+    expect(isZipFile(zip)).toBe(true);
+    expect(isZipFile(image)).toBe(false);
+  });
+});
+
 // The stand-in for hdiutil is a shell script, so these tests only run
 // where there is a shell.
 describe.skipIf(isWindows())("installing Orca on macOS", () => {
@@ -114,6 +124,28 @@ describe.skipIf(isWindows())("installing Orca on macOS", () => {
     expect(existsSync(join(dest, "Contents", "MacOS", "Orca"))).toBe(true);
     expect(existsSync(join(dest, "Contents", "Info.plist"))).toBe(true);
   });
+
+  // The archive is made with ditto (macOS) or zip, whichever is there.
+  test.skipIf(!hasCommand("ditto") && !hasCommand("zip"))(
+    "a zip is unpacked rather than mounted, whatever its name",
+    () => {
+    // A zip from --from: the installer saves it under a name of its own,
+    // so it has to be told by its contents.
+    const zipped = join(work, "orca-from-somewhere.download");
+    Bun.spawnSync(
+      hasCommand("ditto")
+        ? ["ditto", "-c", "-k", "--keepParent", "Orca.app", zipped]
+        : ["zip", "-qr", zipped, "Orca.app"],
+      { cwd: join(work, "image") },
+    );
+    rmSync(join(apps, "Orca.app"), { recursive: true, force: true });
+
+    const { output, code } = install(zipped);
+    expect(code).toBe(0);
+    expect(output).toContain("Unpacking the application bundle");
+    expect(existsSync(join(apps, "Orca.app", "Contents", "MacOS", "Orca"))).toBe(true);
+    },
+  );
 
   test("it can be removed again", () => {
     const saved = process.env.ORCA_APP_DIR;

@@ -28,6 +28,10 @@ and this project uses [semantic versioning](https://semver.org/).
   depending on the platform.
 
 ### Fixed
+- `orca-box install-orca --from FILE.zip` on macOS unpacks the zip. The
+  installer told a zip from a disk image by the name it saved the download
+  under, which never ends in `.zip`, so a zip was mounted as a disk image
+  and failed. It now looks at the file's first bytes.
 - The tests no longer pick up the GitHub token of whoever runs them.
 
 ## [1.7.23]

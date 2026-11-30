@@ -12,7 +12,7 @@
  * With neither available it refuses, unless ORCA_BOX_ALLOW_UNVERIFIED=1.
  */
 
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fetchOrca } from "./release.ts";
@@ -69,9 +69,8 @@ export async function installMacApp(from: string): Promise<void> {
   const mount = join(work, "mnt");
   mkdirSync(mount, { recursive: true });
 
-  const isZip = download.endsWith(".zip");
   let source = "";
-  if (isZip) {
+  if (isZipFile(download)) {
     say("Unpacking the application bundle");
     // ditto unpacks a zip and keeps the bundle's structure; unzip, when
     // it is there, is the fallback.
@@ -128,6 +127,23 @@ export async function installMacApp(from: string): Promise<void> {
   say(`Installed ${dest}`);
   say("It is in your Applications folder; open it from there.");
   rmSync(work, { recursive: true, force: true });
+}
+
+/**
+ * Is this file a zip archive?
+ *
+ * The download is saved under a name of its own, so the name says
+ * nothing about what it is: a zip is told by its first four bytes.
+ */
+export function isZipFile(path: string): boolean {
+  const head = Buffer.alloc(4);
+  const fd = openSync(path, "r");
+  try {
+    readSync(fd, head, 0, 4, 0);
+  } finally {
+    closeSync(fd);
+  }
+  return head.equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
 }
 
 /** Find the application bundle in a folder, however deep it is. */
