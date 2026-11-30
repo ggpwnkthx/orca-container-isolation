@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.6]
+
 ### Fixed
 - An agent no longer exits without a word now and then when it is
   launched into a box that has sat idle for nearly
