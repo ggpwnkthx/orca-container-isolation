@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.2]
+
 ### Fixed
 - Nested containers start. In 1.8.1 the box's Podman could not start a
   container at all: the setuid `newuidmap` could not open `uid_map`
