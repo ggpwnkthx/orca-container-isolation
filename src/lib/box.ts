@@ -26,8 +26,10 @@ import {
   boxIds,
   engineBinary,
   engineMode,
+  imageLabel,
   initEngine,
   mountOpt,
+  nestedSupported,
   nameOf,
   prepareHome,
   removeBox,
@@ -225,6 +227,67 @@ export function ghMounts(): {
   return { mounts, env, vars, token };
 }
 
+/** Where the box's own Podman keeps its runtime files and its socket. */
+const NESTED_RUN = "/tmp/run-1000";
+
+/**
+ * Does this box get containers of its own? Only where they can be had,
+ * and only when the image was built with Podman in it: a box is never
+ * given the rights nested containers need for nothing.
+ */
+function nestedWanted(image: string): boolean {
+  if (!nestedSupported()) {
+    // Off by default on Docker, silently; said when it was asked for.
+    if (process.env.ORCA_BOX_NESTED === "1" && engineMode() !== "podman") {
+      warn("ORCA_BOX_NESTED=1 needs Podman on the host; this box gets no nested containers.");
+    }
+    return false;
+  }
+  return imageLabel(image, "orca.nested") === "1";
+}
+
+/**
+ * The options that let the agents run containers inside the box, with a
+ * rootless Podman of the box's own (ORCA_BOX_NESTED=1).
+ *
+ * Rootless Podman maps the box's user onto a range of subordinate ids
+ * with newuidmap, a setuid program: so the box keeps CAP_SETUID and
+ * CAP_SETGID in its bounding set and goes without no-new-privileges.
+ * Everything stays inside the user namespace the host's rootless Podman
+ * made for the box, which is why this is only offered on Podman hosts.
+ * SELinux labels are off for the box, because the containers in it
+ * cannot be given labels of their own; /dev/fuse is for fuse-overlayfs
+ * and /dev/net/tun for the inner containers' network.
+ *
+ * Each box keeps its images and containers in a folder of its own in the
+ * home volume, so they survive the box, and two boxes never share
+ * Podman's state. A Docker-compatible socket is served in the box for
+ * testcontainers and docker-compose.
+ */
+export function nestedArgs(name: string): string[] {
+  const args = [
+    "--cap-add=SETUID,SETGID",
+    "--security-opt",
+    "label=disable",
+    "-e",
+    `XDG_RUNTIME_DIR=${NESTED_RUN}`,
+    "-e",
+    `CONTAINERS_STORAGE_CONF=${NESTED_RUN}/storage.conf`,
+    "-e",
+    `ORCA_BOX_CONTAINERS=/home/node/.local/share/orca-box-containers/${name}`,
+    "-e",
+    `DOCKER_HOST=unix://${NESTED_RUN}/podman/podman.sock`,
+    // Ryuk, testcontainers' reaper, needs the engine's socket mounted into
+    // a container of its own; the box going idle cleans up instead.
+    "-e",
+    "TESTCONTAINERS_RYUK_DISABLED=true",
+  ];
+  for (const device of ["/dev/fuse", "/dev/net/tun"]) {
+    if (existsSync(device)) args.push("--device", device);
+  }
+  return args;
+}
+
 /** The .git mounts for the box, and the git environment that goes with them. */
 export function gitMounts(
   target: Target,
@@ -395,7 +458,8 @@ function canReuseBox(name: string, state: string): boolean {
 
 /**
  * A label of a running box: orca.version (the orca-box that made it),
- * orca.gh (made with the GitHub credentials).
+ * orca.gh (made with the GitHub credentials), orca.nested (made for
+ * nested containers).
  *
  * Empty when the box is not there, or when it was made before the label
  * existed.
@@ -529,6 +593,11 @@ So put anything that has to survive in the home folder or in the
 worktree. TMPDIR points at this box's own scratch folder in the home
 folder, which survives too.
 
+Unless nested containers are off (ORCA_BOX_NESTED=0, or a Docker
+host), podman, docker and docker-compose run containers inside the box (DOCKER_HOST points at its
+socket). Their images are kept in
+~/.local/share/orca-box-containers/<box>, so they survive the box too.
+
 The browser is at /usr/local/bin/chromium. The Playwright browsers are
 in $HOME/.cache/ms-playwright, which is in the home folder: the ones the
 image brought along are linked in there, and a browser an agent installs
@@ -550,6 +619,14 @@ for dir in /opt/ms-playwright/*/; do
   name="\${dir%/}"; name="\${name##*/}"
   [ -e "$HOME/.cache/ms-playwright/$name" ] || ln -s "$dir" "$HOME/.cache/ms-playwright/$name" 2>/dev/null || true
 done
+# Nested containers: this box's own Podman, with its images in a folder
+# of the box's own in the home folder, and a Docker-compatible socket.
+if [ -n "$ORCA_BOX_CONTAINERS" ] && command -v podman >/dev/null; then
+  mkdir -p -m 700 "$XDG_RUNTIME_DIR" && mkdir -p "$ORCA_BOX_CONTAINERS"
+  printf '[storage]\ndriver = "overlay"\ngraphroot = "%s"\nrunroot = "%s/containers"\n' \
+    "$ORCA_BOX_CONTAINERS" "$XDG_RUNTIME_DIR" > "$CONTAINERS_STORAGE_CONF"
+  podman system service --time=0 "$DOCKER_HOST" >/dev/null 2>&1 &
+fi
 # A note for the agents, in the home folder, where it survives.
 cat > "$HOME/.orca-box.md" <<'ORCA_BOX_NOTE'
 ${BOX_NOTE}ORCA_BOX_NOTE
@@ -559,8 +636,15 @@ while :; do
   # Link in skills installed on the host since the box started: $1 is the
   # script, $2 the host home folder it reads them from.
   [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
-  procs=(/proc/[0-9]*)
-  if [ "\${#procs[@]}" -le 1 ]; then idle=$((idle + 1)); else idle=0; fi
+  # Idle: nothing runs but this script, and Podman's own service and
+  # pause process. A container started in the box (its conmon) counts.
+  busy=0
+  for p in /proc/[0-9]*; do
+    [ "\${p#/proc/}" = 1 ] && continue
+    comm=""; read -r comm < "$p/comm" 2>/dev/null
+    case "$comm" in podman|catatonit|"") ;; *) busy=1; break ;; esac
+  done
+  if [ "$busy" = 0 ]; then idle=$((idle + 1)); else idle=0; fi
   [ "$idle" -ge "$limit" ] && exit 0
 done`;
 }
@@ -654,12 +738,16 @@ export async function runAgent(args: string[]): Promise<void> {
     );
   }
 
+  // Containers inside the box, if they are wanted (a label, like orca.gh).
+  const nested = nestedWanted(image);
+  const wantNested = nested ? "1" : "0";
+
   // Options every box gets: the agent's user, no capabilities, and the
   // shared home volume.
   const common = [
     ...userArgs(),
     "--cap-drop=all",
-    ...securityArgs(),
+    ...(nested ? [] : securityArgs()),
     ...limits,
     ...shmArgs,
     "-v",
@@ -677,6 +765,7 @@ export async function runAgent(args: string[]): Promise<void> {
   // away and made again -- unlike /tmp, which belongs to the box alone.
   const name = target.worktree ? boxName(target.worktree) : "scratch";
   const tmpDir = `/home/node/.tmp/${name}`;
+  if (nested) common.push(...nestedArgs(name));
 
   if (!target.worktree) {
     prepareHome();
@@ -737,6 +826,8 @@ export async function runAgent(args: string[]): Promise<void> {
         `orca.version=${VERSION}`,
         "--label",
         `orca.gh=${wantGh}`,
+        "--label",
+        `orca.nested=${wantNested}`,
         ...common,
         ...skills.mounts,
         ...gh.mounts,
@@ -813,15 +904,17 @@ export async function runAgent(args: string[]): Promise<void> {
     );
   }
 
-  // The GitHub credentials are a mount, so they are decided when the box is
-  // made. A box that was made without them (or with them) keeps that for
-  // as long as it runs.
-  const haveGh = boxLabel(name, "orca.gh");
-  if (haveGh && haveGh !== wantGh) {
+  // The GitHub credentials and nested containers are decided when the box
+  // is made. A box that was made without them (or with them) keeps that
+  // for as long as it runs.
+  for (const [label, want, what] of [
+    ["orca.gh", wantGh, "your gh credentials"],
+    ["orca.nested", wantNested, "nested containers"],
+  ] as const) {
+    const have = boxLabel(name, label);
+    if (!have || have === want) continue;
     process.stderr.write(
-      wantGh === "1"
-        ? "orca-box: this workspace's box was started without your gh credentials.\n"
-        : "orca-box: this workspace's box was started with your gh credentials.\n",
+      `orca-box: this workspace's box was started ${want === "1" ? "without" : "with"} ${what}.\n`,
     );
     process.stderr.write(
       "orca-box: the new setting applies once the box goes idle, or run orca-box archive here.\n",

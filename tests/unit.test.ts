@@ -182,6 +182,15 @@ describe("the agent image", () => {
     expect(text).toContain("pi-coding-agent");
   });
 
+  test("Podman for nested containers is only in the image when asked for", async () => {
+    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const text = containerfile();
+    expect(text).toContain("ARG ORCA_BOX_NESTED=0");
+    expect(text).toContain('if [ "$ORCA_BOX_NESTED" = "1" ]');
+    expect(text).toContain("podman podman-docker docker-compose");
+    expect(text).toContain("node:1:999");
+  });
+
   test("the GitHub CLI comes from a repository, not a tarball", async () => {
     // A tarball has to be fetched for the right architecture, which means
     // detecting the architecture and keeping a checksum per architecture.
@@ -426,7 +435,8 @@ describe("running a box", () => {
   });
 
   test("the container drops all capabilities", () => {
-    const result = run(["claude"], { FAKE_EXISTING: "0" });
+    // Nested containers off: they keep two (see below).
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_NESTED: "0" });
     expect(engineLog(result)).toContain("--cap-drop=all");
     expect(engineLog(result)).toContain("--security-opt no-new-privileges");
   });
@@ -443,6 +453,46 @@ describe("running a box", () => {
     const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain(".orca-box.md");
     expect(engineLog(result)).toContain("ms-playwright");
+  });
+
+  test("nested containers get rootless Podman's few rights, and no more", () => {
+    // On by default, on a Podman host, with an image that has Podman.
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
+    const log = engineLog(result);
+    expect(log).toContain("orca.nested=1");
+    // newuidmap is setuid: it needs these two in the bounding set, and
+    // no-new-privileges would stop it.
+    expect(log).toContain("--cap-drop=all");
+    expect(log).toContain("--cap-add=SETUID,SETGID");
+    expect(log).not.toContain("no-new-privileges");
+    expect(log).toContain("--security-opt label=disable");
+    // A socket for testcontainers and docker-compose, and storage of the
+    // box's own.
+    expect(log).toContain("-e DOCKER_HOST=unix:///tmp/run-1000/podman/podman.sock");
+    expect(log).toMatch(/ORCA_BOX_CONTAINERS=\/home\/node\/\.local\/share\/orca-box-containers\/orca-repo-[0-9a-f]{8}/);
+    expect(log).toContain("podman system service");
+  });
+
+  test("ORCA_BOX_NESTED=0 turns nested containers off", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_NESTED: "0" });
+    expect(result.log).toContain("orca.nested=0");
+    expect(result.log).toContain("--security-opt no-new-privileges");
+    expect(result.log).not.toContain("--cap-add");
+    expect(result.log).not.toContain("-e DOCKER_HOST");
+  });
+
+  test("an image without Podman in it gets no extra rights", () => {
+    // An image built before nesting was on: the box would give up
+    // no-new-privileges for nothing.
+    const result = run(["claude"], { FAKE_EXISTING: "0", FAKE_IMAGE_NESTED: "0" });
+    expect(result.log).toContain("orca.nested=0");
+    expect(result.log).toContain("--security-opt no-new-privileges");
+    expect(result.log).not.toContain("--cap-add");
+  });
+
+  test("a box made without nested containers says so", () => {
+    const result = run(["claude"], { FAKE_NESTED: "0" });
+    expect(result.output).toContain("started without nested containers");
   });
 
   test("the box says which orca-box made it", () => {

@@ -28,6 +28,8 @@ import {
   buildImage,
   engineBinary,
   engineMode,
+  imageLabel,
+  nestedSupported,
   engineSupportsNoNewPrivileges,
   initEngine,
   nameOf,
@@ -50,6 +52,7 @@ export interface SetupOptions {
   yolo: boolean;
   gitMode: string;
   ghAuth: boolean;
+  nested: "" | "0" | "1";
   installApp: boolean;
   appFrom: string;
   launch: boolean;
@@ -395,6 +398,17 @@ export async function setup(options: SetupOptions): Promise<void> {
       say("Agents get a read-only .git; commit from Orca's source control tab");
     }
   }
+  if (options.nested === "1" && engineMode() !== "podman") {
+    die("--nested needs Podman: the boxes' own containers stay inside the user namespace rootless Podman gives them");
+  }
+  if (options.nested) setConfig("ORCA_BOX_NESTED", options.nested);
+  if (nestedSupported()) {
+    say("Agents can run containers in their boxes (podman, docker, docker-compose)");
+    plain("    The boxes keep CAP_SETUID/CAP_SETGID for newuidmap, and go without");
+    plain("    no-new-privileges and SELinux labels. --no-nested turns this off.");
+  } else if (options.nested === "0") {
+    say("Agents can't run containers in their boxes (--nested turns this on)");
+  }
   if (options.ghAuth) {
     setConfig("ORCA_BOX_GH_AUTH", "1");
     say(
@@ -431,6 +445,12 @@ export async function setup(options: SetupOptions): Promise<void> {
       say(`Building ${setting("ORCA_BOX_IMAGE")} (first build takes a few minutes)`);
       buildImage(data);
     }
+  } else if (nestedSupported() && imageLabel(setting("ORCA_BOX_IMAGE"), "orca.nested") !== "1") {
+    plain("    The agent image has no Podman in it yet; nested containers start");
+    plain("    working once it is rebuilt: orca-box update --agents");
+  }
+  if (options.nested) {
+    plain("    Running boxes keep what they were made with; orca-box archive restarts them.");
   }
 
   // Does the engine know --security-opt no-new-privileges? Older Docker

@@ -54,6 +54,9 @@ What the container can see:
     ~/.agents/skills, ~/.claude/skills, ~/.codex/skills, ~/.pi/agent/skills
     (live: a skill you install later shows up in the running box;
     ORCA_BOX_SKILLS=0 to turn off)
+  - on Podman hosts, a rootless Podman of the box's own: podman, docker
+    and docker-compose run containers inside the box (ORCA_BOX_NESTED=0
+    to turn off).
   - the GitHub CLI (gh). With ORCA_BOX_GH_AUTH=1 it also gets your gh
     credentials: your gh settings folder is mounted read-only, and the
     token \`gh auth token\` gives on the host is passed in the environment.
@@ -174,6 +177,12 @@ Options:
                       their gh commands are logged in as you. Read-only, and
                       anyone in a box can read the token. Saved in
                       ~/.config/orca-box/config
+  --no-nested         don't let agents run containers inside their boxes.
+                      They can by default on Podman hosts, with a rootless
+                      Podman of the box's own: the boxes keep
+                      CAP_SETUID/CAP_SETGID and go without
+                      no-new-privileges. --nested turns it back on.
+                      Saved in ~/.config/orca-box/config
   --no-orca-app       don't download/update the Orca app or its menu entry
   --orca-from FILE    install Orca from an app file you downloaded yourself
   --no-launch         don't start Orca to apply its settings
@@ -211,6 +220,7 @@ function parseSetupOptions(args: string[]): SetupOptions {
     yolo: false,
     gitMode: "",
     ghAuth: false,
+    nested: "",
     installApp: true,
     appFrom: "",
     launch: true,
@@ -240,6 +250,12 @@ function parseSetupOptions(args: string[]): SetupOptions {
         break;
       case "--gh-auth":
         options.ghAuth = true;
+        break;
+      case "--nested":
+        options.nested = "1";
+        break;
+      case "--no-nested":
+        options.nested = "0";
         break;
       case "--no-orca-app":
         options.installApp = false;

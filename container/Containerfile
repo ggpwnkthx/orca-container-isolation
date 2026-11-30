@@ -122,6 +122,27 @@ RUN set -eux; \
 # linked in there when the box starts, so both are found.
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 
+# Containers inside the box (ORCA_BOX_NESTED=1): a rootless Podman of
+# the box's own, with the docker command and docker-compose talking to it.
+#
+# The node user gets the usual range of subordinate ids, which fits
+# inside the user namespace the host's rootless Podman gives the box.
+# The box has no cgroups of its own to manage and no journald, so the
+# inner containers go without both.
+ARG ORCA_BOX_NESTED=0
+RUN set -eux; \
+    if [ "$ORCA_BOX_NESTED" = "1" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends \
+        podman podman-docker docker-compose fuse-overlayfs uidmap slirp4netns; \
+      rm -rf /var/lib/apt/lists/*; \
+      printf 'node:1:999\nnode:1001:64535\n' > /etc/subuid; \
+      cp /etc/subuid /etc/subgid; \
+      printf '[containers]\ncgroups = "disabled"\nlog_driver = "k8s-file"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
+        > /etc/containers/containers.conf; \
+      touch /etc/containers/nodocker; \
+    fi
+
 # Which orca-box built this image. It is here, at the end, so that a new
 # version of orca-box does not rebuild the layers above it.
 ARG ORCA_BOX_VERSION=dev

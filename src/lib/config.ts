@@ -26,6 +26,7 @@ export const SETTINGS_KEYS = [
   "ORCA_BOX_SHM_SIZE",
   "ORCA_BOX_BROWSER",
   "ORCA_BOX_AUTO_UPDATE",
+  "ORCA_BOX_NESTED",
 ] as const;
 
 export type SettingKey = (typeof SETTINGS_KEYS)[number];
@@ -47,6 +48,8 @@ const DEFAULTS: Record<SettingKey, string> = {
   ORCA_BOX_BROWSER: "1",
   // Check for an update at most once an hour, in the background.
   ORCA_BOX_AUTO_UPDATE: "1",
+  // Containers inside the boxes (rootless Podman; Podman hosts only).
+  ORCA_BOX_NESTED: "1",
 };
 
 const known = new Set<string>(SETTINGS_KEYS);

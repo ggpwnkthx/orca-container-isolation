@@ -15,6 +15,8 @@
  *   FAKE_EXISTING   1 (default) if a box already exists, 0 if not
  *   FAKE_GIT        the git mode of the existing box (ro/rw)
  *   FAKE_GH         whether the existing box has the gh credentials (0/1)
+ *   FAKE_NESTED     whether the existing box has nested containers (0/1)
+ *   FAKE_IMAGE_NESTED  whether the image was built with Podman in it (0/1)
  *   FAKE_EXEC_FAILURE  "stale" for an OCI runtime that stopped the box,
  *                      or "permission" for an unrelated engine failure
  */
@@ -50,6 +52,12 @@ const existing = process.env.FAKE_EXISTING ?? "1";
 const git = process.env.FAKE_GIT ?? "ro";
 const gh = process.env.FAKE_GH ?? "0";
 
+// image inspect -f FORMAT IMAGE: the image's labels.
+if (args[0] === "image" && args[1] === "inspect") {
+  if (args.join(" ").includes("orca.nested")) console.log(process.env.FAKE_IMAGE_NESTED ?? "1");
+  process.exit(0);
+}
+
 switch (args[0]) {
   case "info": {
     // podman info --format '{{json .SecurityOptions}}'
@@ -82,6 +90,8 @@ switch (args[0]) {
       if (existing === "1") console.log(`true 2 ${git}`);
     } else if (format.includes("orca.gh")) {
       console.log(gh);
+    } else if (format.includes("orca.nested")) {
+      console.log(process.env.FAKE_NESTED ?? "1");
     } else if (format.includes("Name")) {
       console.log("/name");
     }

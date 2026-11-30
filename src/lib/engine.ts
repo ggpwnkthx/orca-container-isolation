@@ -493,6 +493,30 @@ export function nameOf(id: string): string {
   return name.replace(/^\//, "");
 }
 
+/**
+ * Can the boxes have containers of their own? Wanted (ORCA_BOX_NESTED,
+ * on by default) and possible: only rootless Podman keeps them inside the
+ * user namespace it gives the box.
+ */
+export function nestedSupported(): boolean {
+  return setting("ORCA_BOX_NESTED") === "1" && engineMode() === "podman";
+}
+
+/** A label of an image, or "" when the image or the label isn't there. */
+export function imageLabel(image: string, label: string): string {
+  try {
+    return runCaptured(engineBinary(), [
+      "image",
+      "inspect",
+      "-f",
+      `{{index .Config.Labels "${label}"}}`,
+      image,
+    ]).trim();
+  } catch {
+    return "";
+  }
+}
+
 /** Build the agent image from a folder holding the Containerfile. */
 export function buildImage(dir: string, update = false): void {
   const args = ["build", "-f", join(dir, "Containerfile"), "-t", setting("ORCA_BOX_IMAGE")];
@@ -504,6 +528,12 @@ export function buildImage(dir: string, update = false): void {
   // The browser layer is skipped when the setting is 0, for the images
   // that do not want a browser in them.
   args.push("--build-arg", `ORCA_BOX_BROWSER=${setting("ORCA_BOX_BROWSER")}`);
+  // Podman for containers inside the boxes, only where they can be had.
+  // The label says whether the image has it, so a box is only given the
+  // rights nested containers need when its image can use them.
+  const nested = nestedSupported() ? "1" : "0";
+  args.push("--build-arg", `ORCA_BOX_NESTED=${nested}`);
+  args.push("--label", `orca.nested=${nested}`);
   if (update) {
     if (engineBinary() === "podman") args.push("--pull=always", "--no-cache");
     else args.push("--pull", "--no-cache");

@@ -7,6 +7,17 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Containers inside the boxes, for testcontainers, `docker-compose` and
+  image builds: on Podman hosts each box gets a rootless Podman of its
+  own, with `docker`, `docker-compose` and a Docker-compatible socket at
+  `DOCKER_HOST`. It is on by default; `orca-box setup --no-nested` (or
+  `ORCA_BOX_NESTED=0`) turns it off. The boxes keep
+  `CAP_SETUID`/`CAP_SETGID` and go without `no-new-privileges` and
+  SELinux labels while it is on, and only once the agent image has been
+  rebuilt with Podman in it (`orca-box update --agents`). Docker hosts
+  are unchanged.
+
 ### Changed
 - One command: `orca-box setup`, `orca-box update`, `orca-box archive`,
   `orca-box login`, `orca-box configure-orca` and `orca-box install-orca`

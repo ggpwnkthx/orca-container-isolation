@@ -126,6 +126,7 @@ setup adds that folder to your PATH for you.
 | `--git=rw` | let agents stage and commit (default: read-only `.git`) |
 | `--yolo` | set the agents to Yolo permissions (the container is the boundary). Orca has no Yolo mode for every agent: pi has none, and for it the permission is left as it was |
 | `--gh-auth` | give agents your GitHub credentials, read-only (boxes that are already running need `orca-box archive`) |
+| `--no-nested` | don't let agents run containers inside their boxes (on by default on Podman hosts; see [Containers in the box](#containers-in-the-box)) |
 | `--no-orca-app` | don't download or update the Orca app |
 
 `orca-box setup --help` has the full list.
@@ -250,6 +251,38 @@ skills).
 The browser makes the image about a gigabyte bigger, and the first build
 takes a few minutes longer. Build the image without it by setting
 `ORCA_BOX_BROWSER=0` before the build.
+
+### Containers in the box
+
+On a Podman host the agents can run containers inside their box: `podman`,
+`docker` (Podman's stand-in) and `docker-compose` all work, and
+`DOCKER_HOST` points at a Docker-compatible socket in the box, so
+testcontainers works as well (with its Ryuk reaper off).
+
+It is a rootless Podman of the box's own, and it is only offered when
+the host runs Podman, rootless: the containers in the box stay inside
+the user namespace the host's Podman made for the box, so they never
+own anything outside your own range of subordinate ids. To let it map
+users, the box keeps `CAP_SETUID` and `CAP_SETGID` (for the setuid
+`newuidmap`), goes without `no-new-privileges`, and has SELinux labels
+turned off; it gets `/dev/fuse` and `/dev/net/tun` when the host has
+them. That is a bigger kernel surface than a box without it: turn it off with
+`orca-box setup --no-nested` (or `ORCA_BOX_NESTED=0`), and the boxes go
+back to no capabilities at all and `no-new-privileges`.
+
+The image is built with Podman in it only on Podman hosts, and a box
+only gets these rights when its image has Podman: an image built before
+this was on gives its boxes none until it is rebuilt
+(`orca-box update --agents`). On Docker hosts there are no nested
+containers and nothing changes.
+
+Each box keeps its images in
+`~/.local/share/orca-box-containers/<box>` in the home volume, so they
+survive the box; boxes never share Podman's state. The containers in a
+box have no cgroups of their own, so resource limits on them (`--memory`,
+compose's `deploy.resources`) are not applied. Use `docker-compose`
+rather than `docker compose`: the image's Podman is too old for the
+latter. A box is not idle while a container runs in it.
 
 ### What survives, and what does not
 A box is thrown away when nothing has been running in it for a couple of
@@ -395,6 +428,7 @@ over the file; the file wins over the defaults.
 | `ORCA_BOX_SHM_SIZE` | `1g` | shared memory per box; the browser needs more than the 64MB the engines give (empty: the default) |
 | `ORCA_BOX_BROWSER` | `1` | `0` builds the image without the browser and Playwright |
 | `ORCA_BOX_AUTO_UPDATE` | `1` | `0` turns off the hourly background update check |
+| `ORCA_BOX_NESTED` | `1` | `0` takes away each box's rootless Podman of its own (it only exists on Podman hosts) |
 
 ## Repository layout
 
