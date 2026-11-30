@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.5]
+
 ### Fixed
 - Windows and musl (Alpine) copies update themselves. The updater asked
   the release for `orca-box-windows-x64` and `orca-box-linux-x64`, but the
