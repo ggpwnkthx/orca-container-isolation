@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.8]
+
 ### Added
 - Setup starts a container engine that is installed but not running,
   instead of stopping with "no usable container engine": Docker Desktop
