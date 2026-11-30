@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.0]
+
 ### Added
 - Containers inside the boxes, for testcontainers, `docker-compose` and
   image builds: on Podman hosts each box gets a rootless Podman of its
