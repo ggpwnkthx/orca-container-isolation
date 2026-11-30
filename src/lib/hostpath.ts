@@ -71,12 +71,3 @@ export function hostPath(containerPathOnBox: string): string {
   }
   return containerPathOnBox;
 }
-
-/**
- * The path a folder is mounted at, as the engine's -v argument.
- *
- * The source is a host path and the destination is the container path.
- */
-export function mountPair(hostPathOnHost: string): string {
-  return `${hostPathOnHost}:${containerPath(hostPathOnHost)}`;
-}

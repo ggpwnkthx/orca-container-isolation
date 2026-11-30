@@ -12,16 +12,9 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-  fetchText,
-  fetchToFile,
-  sha256File,
-  sha512FileBase64,
-  sha512FromYml,
-} from "./appimage.ts";
-import { releaseInfo } from "./release.ts";
+import { fetchOrca } from "./release.ts";
 import { dataWork } from "./paths.ts";
-import { die, say, warn } from "./output.ts";
+import { say, warn } from "./output.ts";
 
 /** The installer for this machine, and the checksum file that lists it. */
 export function windowsAssetNames(): { asset: string; yml: string } {
@@ -42,81 +35,15 @@ export function windowsAppPaths(): { dir: string; installer: string } {
  * the latest release is used.
  */
 export async function installWindowsApp(from: string): Promise<void> {
-  const { asset } = windowsAssetNames();
+  const { asset, yml } = windowsAssetNames();
   const { dir, installer } = windowsAppPaths();
-  const api = process.env.ORCA_BOX_GITHUB_API ?? "https://api.github.com";
 
   mkdirSync(dir, { recursive: true });
   const work = join(dataWork(), "windowsapp");
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const download = join(work, "setup.exe");
-
-  if (from) {
-    if (!existsSync(from)) die(`no such file: ${from}`);
-    say(`Installing ${from}`);
-    copyFileSync(from, download);
-  } else {
-    say("Looking up the latest Orca release");
-    let release: unknown;
-    try {
-      release = JSON.parse(
-        await fetchText(`${api}/repos/stablyai/orca/releases/latest`),
-      );
-    } catch {
-      die(
-        "couldn't reach GitHub's API. Download Orca from https://orca.dev and run: orca-box-install-orca --from FILE",
-      );
-    }
-    const info = await releaseInfo(
-      release as Parameters<typeof releaseInfo>[0],
-      windowsAssetNames(),
-    );
-    if (!info.url) {
-      die(
-        `release ${info.version || "latest"} has no ${asset}. Download Orca from https://orca.dev and run: orca-box-install-orca --from FILE`,
-      );
-    }
-
-    say(`Downloading Orca ${info.version} (${asset})`);
-    try {
-      await fetchToFile(info.url, download);
-    } catch (err) {
-      die(`couldn't download Orca: ${(err as Error).message}`);
-    }
-
-    if (info.sha256) {
-      if (sha256File(download) !== info.sha256) {
-        die("SHA-256 of the download doesn't match GitHub's digest; not installing");
-      }
-      say("Verified SHA-256 against GitHub's digest");
-    } else if (info.ymlUrl) {
-      let ymlText = "";
-      try {
-        ymlText = await fetchText(info.ymlUrl);
-      } catch {
-        ymlText = "";
-      }
-      const want = ymlText ? sha512FromYml(ymlText, asset) : "";
-      if (!want) {
-        die(`no sha512 for this file in ${windowsAssetNames().yml}; not installing`);
-      }
-      if (sha512FileBase64(download) !== want) {
-        die(
-          `the download doesn't match the SHA-512 in ${windowsAssetNames().yml}; not installing`,
-        );
-      }
-      say(`Verified SHA-512 against ${windowsAssetNames().yml}`);
-    } else if (process.env.ORCA_BOX_ALLOW_UNVERIFIED === "1") {
-      warn(
-        `no checksum published for ${asset}; installing unverified (ORCA_BOX_ALLOW_UNVERIFIED=1)`,
-      );
-    } else {
-      die(
-        `no checksum published for ${asset}, so it can't be verified. Set ORCA_BOX_ALLOW_UNVERIFIED=1 to install anyway.`,
-      );
-    }
-  }
+  await fetchOrca({ from, dest: download, asset, ymls: [yml] });
 
   // Keep a copy, so the user can run it again.
   try {

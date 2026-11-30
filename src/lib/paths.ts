@@ -13,7 +13,7 @@ import { dataHome, isWindows } from "./platform.ts";
 export interface Paths {
   /** Where the tool's own files live. */
   data: string;
-  /** Where the commands are linked. */
+  /** Where the orca-box command goes. */
   bin: string;
   /** The installed program. */
   program: string;
@@ -56,22 +56,29 @@ function programFileIn(data: string): string {
 }
 
 /**
+ * The file this program is running from, if any.
+ *
+ * A compiled program: execPath is the executable itself. A program run
+ * from source has no file of its own.
+ */
+export function currentProgram(): string {
+  if ((process.argv[1] ?? "").endsWith(".ts")) return "";
+  const exec = process.execPath;
+  return exec && !exec.includes("bunfs") && existsSync(exec) ? exec : "";
+}
+
+/**
  * Is this the installed program?
  *
  * The program copies itself into place when it is set up, so a copy that
  * is being run from somewhere else is not the installed one yet. A
- * program run from source is not a copy at all: it is never installed.
+ * program run from source is never installed, so it counts as installed.
  */
 export function isInstalled(): boolean {
-  const entry = process.argv[1] ?? "";
-  if (entry.endsWith(".ts")) {
-    // Running from a checkout: there is nothing to install.
-    return true;
-  }
+  if ((process.argv[1] ?? "").endsWith(".ts")) return true;
   const { program } = paths();
-  if (!existsSync(program)) return false;
   try {
-    return realpathSync(process.execPath) === realpathSync(program);
+    return realpathSync(currentProgram()) === realpathSync(program);
   } catch {
     return false;
   }

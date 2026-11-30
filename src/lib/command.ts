@@ -1,69 +1,46 @@
 /**
  * Which command is this?
  *
- * The program is one file that does several things. The name it was
- * called by says which: it is installed under the name of each command
- * (orca-box, orca-box-archive, ...), and each link acts on its own name.
- *
- * A command can also be named as the first argument, which is how
- * Windows starts them, because Windows cannot run a program through a
- * link: the commands there are small files that call the program.
+ * The program is one command, orca-box, with subcommands: `orca-box
+ * archive`, `orca-box login` and so on. Anything else is the name of an
+ * agent to run in the box.
  */
 
-/** The commands the program knows. */
-export const TOOLS = [
-  "orca-box",
-  "orca-box-archive",
-  "orca-box-login",
-  "orca-box-configure-orca",
-  "orca-box-install-orca",
-  "orca-box-update",
-  "orca-box-setup",
+/** The subcommands the program knows. */
+export const COMMANDS = [
+  "setup",
+  "update",
+  "archive",
+  "login",
+  "configure-orca",
+  "install-orca",
 ] as const;
 
-export type Tool = (typeof TOOLS)[number];
+export type CommandName = (typeof COMMANDS)[number] | "run" | "help";
 
 export interface Command {
-  /** Which command to run. */
-  name: string;
-  /** Its arguments, without the command's own name. */
+  name: CommandName;
+  /** Its arguments, without the subcommand itself. */
   args: string[];
 }
 
 /**
  * Work out which command to run.
  *
- * The name the program was called by wins, unless an argument names a
- * command. When neither does, the arguments say: a name that isn't an
- * option is the name of an agent to run, and anything else means the
- * setup.
+ * A subcommand names itself; the older names (orca-box-archive, ...) are
+ * still understood, so an Archive Script set up by an older version keeps
+ * working. Options with no subcommand are the setup's: that is how a
+ * freshly downloaded copy, and an older version's updater, run it. With
+ * no arguments at all, a copy that isn't installed yet sets itself up and
+ * an installed one says how to use it.
  */
-export function resolveCommand(
-  calledAs: string,
-  args: string[],
-  env: Record<string, string | undefined> = process.env,
-): Command {
-  // The .cmd files on Windows say which command they are.
-  const fromEnv = env.ORCA_BOX_TOOL;
-  if (fromEnv) {
-    return { name: fromEnv, args };
+export function resolveCommand(args: string[], installed: boolean): Command {
+  const first = (args[0] ?? "").replace(/^orca-box-/, "");
+  if ((COMMANDS as readonly string[]).includes(first)) {
+    return { name: first as CommandName, args: args.slice(1) };
   }
-
-  const first = args[0];
-  if (first && (TOOLS as readonly string[]).includes(first)) {
-    return { name: first, args: args.slice(1) };
-  }
-
-  if ((TOOLS as readonly string[]).includes(calledAs)) {
-    return { name: calledAs, args };
-  }
-
-  if (first && !first.startsWith("-")) {
-    // The name of an agent: run it.
-    return { name: "orca-box", args };
-  }
-
-  // Neither the name nor an argument says which command this is: it is
-  // the setup.
-  return { name: "orca-box-setup", args };
+  if (first === "-h" || first === "--help") return { name: "help", args: [] };
+  if (first && !first.startsWith("-")) return { name: "run", args };
+  if (first || !installed) return { name: "setup", args };
+  return { name: "help", args: [] };
 }

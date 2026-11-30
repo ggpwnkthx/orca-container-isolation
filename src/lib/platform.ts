@@ -41,12 +41,6 @@ export function isWindows(): boolean {
   return osName() === "win32";
 }
 
-/** The name of a program, with the .exe left off on Windows. */
-export function programName(name: string): string {
-  if (!isWindows()) return name;
-  return name.replace(/\.exe$/i, "");
-}
-
 /** The CPU architecture, as the release assets name it. */
 export function archTag(): "x64" | "arm64" {
   return process.arch === "arm64" ? "arm64" : "x64";

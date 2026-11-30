@@ -8,7 +8,7 @@
  */
 
 import { accessSync, constants, existsSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, join } from "node:path";
 import { isWindows } from "./platform.ts";
 
 /** Is there an executable by this name on PATH? */

@@ -14,10 +14,9 @@ import { join } from "node:path";
 import { containerPath, hostPath } from "../src/lib/hostpath.ts";
 import { assetNames } from "../src/lib/app.ts";
 import { windowsAssetNames } from "../src/lib/windowsapp.ts";
-import { configHome, dataHome, isWindows, programAsset, programName } from "../src/lib/platform.ts";
+import { configHome, dataHome, isWindows, programAsset } from "../src/lib/platform.ts";
 import { paths } from "../src/lib/paths.ts";
 import { podmanSupported } from "../src/lib/engine.ts";
-import { invokeName } from "../src/lib/invoke.ts";
 
 const realPlatform = process.platform;
 
@@ -88,67 +87,23 @@ describe("on Windows", () => {
     });
     expect(containerPath("/Users/me/project")).toBe("/Users/me/project");
   });
-
-  test("the command can be named in the environment", () => {
-    // Windows has no links, so the .cmd files that call the program say
-    // which command they are.
-    pretendWindows();
-    const saved = process.env.ORCA_BOX_TOOL;
-    process.env.ORCA_BOX_TOOL = "orca-box-archive";
-    try {
-      expect(invokeName()).toBe("orca-box-archive");
-    } finally {
-      if (saved === undefined) delete process.env.ORCA_BOX_TOOL;
-      else process.env.ORCA_BOX_TOOL = saved;
-    }
-  });
-
-  test("the .exe is the program, without the extension", () => {
-    pretendWindows();
-    const saved = process.env.ORCA_BOX_TOOL;
-    process.env.ORCA_BOX_TOOL = "orca-box-archive.exe";
-    try {
-      expect(invokeName()).toBe("orca-box-archive");
-    } finally {
-      if (saved === undefined) delete process.env.ORCA_BOX_TOOL;
-      else process.env.ORCA_BOX_TOOL = saved;
-    }
-  });
 });
 
 describe("the commands", () => {
-  test("a command named as the first argument is that command", () => {
-    // This is how Windows starts the commands: one program file, and the
-    // name of the command as the first argument.
+  test("a subcommand is named as the first argument", () => {
+    // One program file, and the subcommand as the first argument.
     const proc = Bun.spawnSync(
       [
         process.execPath,
         join(import.meta.dir, "..", "src", "main.ts"),
-        "orca-box-archive",
+        "archive",
         "--help",
       ],
       { stdout: "pipe", stderr: "pipe" },
     );
     const output = new TextDecoder().decode(proc.stdout);
-    expect(output).toContain("orca-box-archive");
+    expect(output).toContain("orca-box archive");
     expect(output).toContain("remove agent boxes right away");
-  });
-
-  test("a program called orca-box.exe is the orca-box command", () => {
-    // The program on Windows is called orca-box.exe, and the .exe is not
-    // part of the command's name.
-    pretendWindows();
-    expect(programName("orca-box.exe")).toBe("orca-box");
-    expect(programName("orca-box-archive.exe")).toBe("orca-box-archive");
-  });
-
-  test("the .exe is only left off on Windows", () => {
-    Object.defineProperty(process, "platform", {
-      value: realPlatform,
-      configurable: true,
-    });
-    if (realPlatform === "win32") return;
-    expect(programName("orca-box.exe")).toBe("orca-box.exe");
   });
 
   test("a program called orca-box runs an agent", () => {

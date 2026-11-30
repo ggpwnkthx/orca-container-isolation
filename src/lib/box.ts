@@ -7,11 +7,9 @@
  */
 
 import {
-  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -19,12 +17,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import type { FileSink } from "bun";
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { createHash } from "node:crypto";
 import { setting } from "./config.ts";
-import { defaultGhDir, hostGhCredentials, type GhCredentials } from "./gh.ts";
+import { ghConfigDir, hostGhToken } from "./gh.ts";
 import {
   boxIds,
   engineBinary,
@@ -33,8 +30,8 @@ import {
   mountOpt,
   nameOf,
   prepareHome,
+  removeBox,
   runCaptured,
-  runInteractive,
   securityArgs,
   spawnEngine,
   spawnProgram,
@@ -43,10 +40,10 @@ import {
 } from "./engine.ts";
 import { skillSyncScript } from "../assets/skill-sync.ts";
 import { VERSION } from "./version.ts";
-import { isMac, isShareableOnMac, isWindows } from "./platform.ts";
+import { isShareableOnMac, isWindows } from "./platform.ts";
 import { containerPath } from "./hostpath.ts";
 import { die, plain, warn } from "./output.ts";
-import { findCommand, hasCommand, runIfPresent } from "./which.ts";
+import { findCommand, runIfPresent } from "./which.ts";
 
 /** The folders the agents read skills from, on the host and in the box. */
 export const SKILL_DIRS = [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"];
@@ -186,11 +183,12 @@ export function skillMounts(): { mounts: string[]; sync: string } {
  * credentials, but it can read the token in there, so this hands your
  * GitHub token to everyone who runs in the box.
  *
- * The token is also passed in the environment, because the folder is not
- * always where the token is: gh keeps it in the system credential store
- * (the keychain on macOS, the credential manager on Windows), so on those
- * platforms the mounted folder alone would leave the agent with a gh that
- * is not logged in.
+ * The token `gh auth token` gives is also passed in the environment,
+ * because the folder is not always where the token is: gh may keep it in
+ * the system credential store. It goes under both names gh reads, GH_TOKEN
+ * for github.com and GH_ENTERPRISE_TOKEN for an enterprise host, so it
+ * works for whichever host gh in the box picks -- the same one the host's
+ * gh picked, from the same settings and GH_HOST.
  *
  * The token is passed by name, not by value, so it is not in the command
  * line, where every process on the machine could read it. The engine
@@ -201,53 +199,30 @@ export function ghMounts(): {
   mounts: string[];
   env: string[];
   vars: Record<string, string>;
-  creds: GhCredentials;
+  token: string;
 } {
+  const none = { mounts: [], env: [], vars: {}, token: "" };
+  if (setting("ORCA_BOX_GH_AUTH") !== "1") return none;
+
   const mounts: string[] = [];
   const env: string[] = [];
-  // The values the engine passes on to the container.
   const vars: Record<string, string> = {};
-  const creds: GhCredentials = {
-    host: "",
-    token: "",
-    source: "",
-    reason: "",
-  };
-  if (setting("ORCA_BOX_GH_AUTH") !== "1") return { mounts, env, vars, creds };
-
-  const ghDir = process.env.GH_CONFIG_DIR ?? defaultGhDir();
+  const ghDir = ghConfigDir();
   // The folder is mounted only when there are credentials in it to
   // share. An empty folder would hide the credentials a box wrote to the
-  // shared home (orca-box-login), and the sign-in would be lost.
+  // shared home (orca-box login), and the sign-in would be lost.
   if (existsSync(join(ghDir, "hosts.yml"))) {
     mounts.push("-v", `${ghDir}:/home/node/.config/gh${mountOpt("ro")}`);
   }
 
-  // The token, and the host it belongs to.
-  const found = hostGhCredentials();
-  creds.host = found.host;
-  creds.token = found.token;
-  creds.source = found.source;
-  creds.reason = found.reason;
-  if (found.token) {
-    vars.GH_TOKEN = found.token;
-    env.push("-e", "GH_TOKEN");
-    if (found.host && found.host !== "github.com") {
-      // gh looks for the token of an enterprise host under its own name,
-      // and ignores GH_TOKEN there.
-      vars.GITHUB_ENTERPRISE_TOKEN = found.token;
-      env.push("-e", "GITHUB_ENTERPRISE_TOKEN");
-    }
-    // The host the token belongs to, so that gh in the box asks the same
-    // one. It goes with the token: without a token, the box's own gh
-    // decides for itself.
-    vars.GH_HOST = found.host;
-    env.push("-e", "GH_HOST");
+  const token = hostGhToken();
+  if (token) {
+    vars.GH_TOKEN = token;
+    vars.GH_ENTERPRISE_TOKEN = token;
+    if (process.env.GH_HOST) vars.GH_HOST = process.env.GH_HOST;
+    for (const key of Object.keys(vars)) env.push("-e", key);
   }
-  // A token in the environment under the other name, for the tools that
-  // look for that one.
-  if (process.env.GITHUB_TOKEN) env.push("-e", "GITHUB_TOKEN");
-  return { mounts, env, vars, creds };
+  return { mounts, env, vars, token };
 }
 
 /** The .git mounts for the box, and the git environment that goes with them. */
@@ -419,36 +394,18 @@ function canReuseBox(name: string, state: string): boolean {
 }
 
 /**
- * The version of orca-box that made a running box.
+ * A label of a running box: orca.version (the orca-box that made it),
+ * orca.gh (made with the GitHub credentials).
  *
  * Empty when the box is not there, or when it was made before the label
  * existed.
  */
-export function boxVersion(name: string): string {
+export function boxLabel(name: string, label: string): string {
   try {
     return runCaptured(engineBinary(), [
       "inspect",
       "-f",
-      '{{index .Config.Labels "orca.version"}}',
-      name,
-    ]).trim();
-  } catch {
-    return "";
-  }
-}
-
-/**
- * Whether a running box was created with the GitHub credentials.
- *
- * Empty when the box is not there, or when it was made before the label
- * existed.
- */
-export function boxGhState(name: string): string {
-  try {
-    return runCaptured(engineBinary(), [
-      "inspect",
-      "-f",
-      '{{index .Config.Labels "orca.gh"}}',
+      `{{index .Config.Labels "${label}"}}`,
       name,
     ]).trim();
   } catch {
@@ -460,18 +417,14 @@ export function boxGhState(name: string): string {
  * Only one launch may create the box: Orca often starts several agent
  * processes for one workspace at once.
  *
- * The lock is a real file lock, held by a helper process that we keep
- * alive: if we die, the helper dies too and the lock frees itself, so a
- * crashed launch cannot wedge the workspace.
- *
- * Linux has flock(2); macOS has lockf(2) instead, so the helper is
- * whichever of the two the system has. When neither is there, a lock
- * file of our own is used instead.
+ * The lock is a file created exclusively, with the id of the process that
+ * holds it inside, which works the same on every platform. A lock whose
+ * process is gone is taken over, so a crashed launch cannot wedge the
+ * workspace.
  */
 export class BoxLock {
   readonly file: string;
-  private proc: Bun.Subprocess | null = null;
-  private writer: FileSink | null = null;
+  private held = false;
 
   constructor(dir: string, name: string) {
     this.file = join(dir, `${name}.lock`);
@@ -500,60 +453,38 @@ export class BoxLock {
   }
 
   /**
-   * Take the lock, waiting up to timeout seconds.
-   *
-   * Returns true if the lock was taken, false if we timed out.
+   * The process that holds the lock, or 0 when no live one does. A lock
+   * file that is still empty is one being written: it counts as held for
+   * a few seconds.
    */
-  async acquire(timeout: number): Promise<boolean> {
-    const helper = lockHelper(timeout, this.file);
-    if (!helper) return this.acquireWithFile(timeout);
-
-    // The helper holds the lock for as long as its stdin stays open.
-    const proc = Bun.spawn(
-      [...helper.bin, ...helper.args],
-      { stdin: "pipe", stdout: "pipe", stderr: "ignore" },
-    );
-    const reader = proc.stdout.getReader();
-    const { value } = await reader.read();
-    const text = new TextDecoder().decode(value ?? new Uint8Array());
-    if (!text.includes("READY")) {
-      // Timed out: the lock is held by someone else.
-      try {
-        proc.kill();
-      } catch {
-        // Already gone.
-      }
-      return false;
+  holder(): number {
+    let pid = 0;
+    try {
+      pid = Number(readFileSync(this.file, "utf8").trim()) || 0;
+      if (!pid) return Date.now() - statSync(this.file).mtimeMs < 5000 ? -1 : 0;
+      process.kill(pid, 0);
+      return pid;
+    } catch (err) {
+      // EPERM: the process is there, but it is not ours to signal.
+      return (err as NodeJS.ErrnoException).code === "EPERM" ? pid : 0;
     }
-    this.proc = proc;
-    this.writer = proc.stdin as FileSink;
-    return true;
   }
 
-  /**
-   * Take the lock with a lock file of our own.
-   *
-   * Used where the system has neither flock nor lockf. The file is
-   * created exclusively, so only one process can win; a lock left behind
-   * by a process that died is taken over.
-   */
-  private async acquireWithFile(timeout: number): Promise<boolean> {
+  /** Take the lock, waiting up to timeout seconds. False if we timed out. */
+  async acquire(timeout: number): Promise<boolean> {
     const deadline = Date.now() + timeout * 1000;
     while (Date.now() < deadline) {
       try {
-        const fd = openSync(this.file, "wx");
-        writeFileSync(fd, `${process.pid}\n`);
-        closeSync(fd);
-        this.ownFile = true;
+        writeFileSync(this.file, `${process.pid}\n`, { flag: "wx" });
+        this.held = true;
         return true;
       } catch {
-        // Someone else has it: is that process still alive?
-        if (!lockIsHeld(this.file)) {
+        if (!this.holder()) {
           // Stale: the process that made it is gone. Take it over.
           try {
             unlinkSync(this.file);
           } catch {
-            // Gone already.
+            // Someone else took it over first.
           }
           continue;
         }
@@ -563,90 +494,15 @@ export class BoxLock {
     return false;
   }
 
-  private ownFile = false;
-
   release(): void {
-    if (this.ownFile) {
-      try {
-        unlinkSync(this.file);
-      } catch {
-        // Already gone.
-      }
-      this.ownFile = false;
-      this.proc = null;
-      this.writer = null;
-      return;
-    }
-    if (!this.writer || !this.proc) return;
-    // Closing stdin ends the helper's `cat`, which ends the lock.
+    if (!this.held) return;
+    this.held = false;
     try {
-      this.writer.end();
+      unlinkSync(this.file);
     } catch {
-      // Already closed.
+      // Already gone.
     }
-    this.writer = null;
-    this.proc = null;
   }
-}
-
-/**
- * The system program that takes an exclusive lock on a file.
- *
- * flock on Linux, lockf on macOS and the other BSDs. Both run a command
- * while they hold the lock and print READY when they have it.
- */
-function lockHelper(timeout: number, file: string): { bin: string[]; args: string[] } | null {
-  if (hasCommand("flock")) {
-    return {
-      bin: ["flock"],
-      args: ["-x", "-w", String(timeout), file, "-c", "echo READY; cat > /dev/null"],
-    };
-  }
-  if (hasCommand("lockf")) {
-    // lockf (macOS, the BSDs) locks the file exclusively and runs the
-    // command while it holds the lock. It needs the file to exist.
-    try {
-      writeFileSync(file, "");
-    } catch {
-      // It may already be there.
-    }
-    return {
-      bin: ["lockf"],
-      args: ["-t", String(timeout), file, "sh", "-c", "echo READY; cat > /dev/null"],
-    };
-  }
-  return null;
-}
-
-/** Is the lock file still held by a process that is alive? */
-function lockIsHeld(file: string): boolean {
-  let pid = 0;
-  try {
-    pid = Number(readFileSync(file, "utf8").trim());
-  } catch {
-    return false;
-  }
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    // EPERM means it exists but is not ours.
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-/**
- * How to find out who holds the lock.
- *
- * /proc on Linux; on macOS the lock's own file says which process has
- * it.
- */
-function lockHolderHint(file: string): string {
-  if (isMac()) {
-    return `cat ${file}   # the process id that holds the lock`;
-  }
-  return `ls -l /proc/[0-9]*/fd 2>/dev/null | grep -F '${file}'`;
 }
 
 /**
@@ -767,13 +623,7 @@ export async function runAgent(args: string[]): Promise<void> {
     .map((l) => l.trim())
     .filter(Boolean)) {
     const path = worktreeOf(id);
-    if (path && !existsSync(path)) {
-      spawnProgram(engineBinary(), ["rm", "-f", id], {
-        stdout: "ignore",
-        stderr: "ignore",
-        stdin: "ignore",
-      });
-    }
+    if (path && !existsSync(path)) removeBox(id);
   }
 
   const target = resolveTarget();
@@ -793,15 +643,14 @@ export async function runAgent(args: string[]): Promise<void> {
   // without them (or with them, when they are no longer wanted).
   const wantGh = setting("ORCA_BOX_GH_AUTH") === "1" ? "1" : "0";
 
-  // The credentials are wanted, but none could be found on this host: say
-  // so, rather than let the agent find an unauthenticated gh and wonder
-  // why.
-  if (wantGh === "1" && !gh.creds.token && gh.creds.reason) {
+  // The host's gh is set up, but gave no token: say so, rather than let
+  // the agent find an unauthenticated gh and wonder why. (Someone who
+  // signs in inside a box has no gh settings on the host, and is not
+  // told this every time.)
+  if (wantGh === "1" && !gh.token && gh.mounts.length > 0) {
     warn(
-      "no GitHub token found on this host, so this box gets no gh credentials.\n" +
-        `    ${gh.creds.reason}.\n` +
-        "    Set GH_TOKEN in the environment Orca starts the agents with, or sign\n" +
-        "    in inside a box with orca-box-login.",
+      "`gh auth token` gave no token on this host, so this box gets no gh token.\n" +
+        "    Run gh auth login on the host, or sign in inside a box with orca-box login.",
     );
   }
 
@@ -934,11 +783,7 @@ export async function runAgent(args: string[]): Promise<void> {
             if (state.startsWith("true 2 ")) {
               warn("Podman's runtime stopped this workspace's box. Creating a new one.");
             }
-            spawnProgram(engineBinary(), ["rm", "-f", name], {
-              stdout: "ignore",
-              stderr: "ignore",
-              stdin: "ignore",
-            });
+            removeBox(name);
           }
           await createBox();
           state = "";
@@ -952,7 +797,7 @@ export async function runAgent(args: string[]): Promise<void> {
       if (!canReuseBox(name, state)) {
         die(
           `orca-box: timed out after ${lockTimeout}s waiting for another launch in this workspace.\n` +
-            `orca-box: what holds the lock: ${lockHolderHint(lock.file)}`,
+            `orca-box: process ${lock.holder()} holds the lock (${lock.file})`,
         );
       }
     }
@@ -964,14 +809,14 @@ export async function runAgent(args: string[]): Promise<void> {
       `orca-box: this workspace's box was started with ORCA_BOX_GIT=${state.slice(state.lastIndexOf(" ") + 1)}.\n`,
     );
     process.stderr.write(
-      `orca-box: the new setting (${gitMode}) applies once the box goes idle, or run orca-box-archive here.\n`,
+      `orca-box: the new setting (${gitMode}) applies once the box goes idle, or run orca-box archive here.\n`,
     );
   }
 
   // The GitHub credentials are a mount, so they are decided when the box is
   // made. A box that was made without them (or with them) keeps that for
   // as long as it runs.
-  const haveGh = boxGhState(name);
+  const haveGh = boxLabel(name, "orca.gh");
   if (haveGh && haveGh !== wantGh) {
     process.stderr.write(
       wantGh === "1"
@@ -979,20 +824,20 @@ export async function runAgent(args: string[]): Promise<void> {
         : "orca-box: this workspace's box was started with your gh credentials.\n",
     );
     process.stderr.write(
-      "orca-box: the new setting applies once the box goes idle, or run orca-box-archive here.\n",
+      "orca-box: the new setting applies once the box goes idle, or run orca-box archive here.\n",
     );
   }
 
   // The box was made by another version of orca-box, so it is running
   // the image that one built. Say so, rather than let the agent find an
   // older browser and wonder.
-  const madeBy = boxVersion(name);
+  const madeBy = boxLabel(name, "orca.version");
   if (madeBy && madeBy !== VERSION) {
     process.stderr.write(
       `orca-box: this workspace's box was made by orca-box ${madeBy}; this one is ${VERSION}.\n`,
     );
     process.stderr.write(
-      "orca-box: the box keeps running that image until it goes idle, or run orca-box-archive here.\n",
+      "orca-box: the box keeps running that image until it goes idle, or run orca-box archive here.\n",
     );
   }
 
@@ -1071,11 +916,7 @@ function homeBrowserEnv(name: string): string[] {
 export function archive(all: boolean): void {
   const remove = (id: string): void => {
     plain(`removing ${nameOf(id)}`);
-    spawnProgram(engineBinary(), ["rm", "-f", id], {
-      stdout: "ignore",
-      stderr: "ignore",
-      stdin: "ignore",
-    });
+    removeBox(id);
   };
 
   if (all) {

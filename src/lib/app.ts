@@ -9,6 +9,7 @@
 import { isMac, isWindows } from "./platform.ts";
 import {
   appPaths as linuxPaths,
+  assetNames as linuxAssetNames,
   installAppImage,
   removeAppImage,
 } from "./appimage.ts";
@@ -59,11 +60,7 @@ export function appPaths(): AppPaths {
 export function assetNames(): { asset: string; yml: string } {
   if (isMac()) return macAssetNames();
   if (isWindows()) return windowsAssetNames();
-  const arch = process.arch === "arm64" ? "arm64" : "x86_64";
-  if (arch === "arm64") {
-    return { asset: "orca-linux-arm64.AppImage", yml: "latest-linux-arm64.yml" };
-  }
-  return { asset: "orca-linux.AppImage", yml: "latest-linux.yml" };
+  return linuxAssetNames();
 }
 
 /** Install the Orca app, from a release or from a file the user has. */

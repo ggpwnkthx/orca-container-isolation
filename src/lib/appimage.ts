@@ -9,7 +9,6 @@
  * On macOS the app is a bundle in a disk image; see macapp.ts.
  */
 
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -25,11 +24,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { dataHome } from "./platform.ts";
 import { dataWork } from "./paths.ts";
-import { releaseInfo } from "./release.ts";
+import { fetchOrca } from "./release.ts";
 import { die, say, warn } from "./output.ts";
 import { hasCommand } from "./which.ts";
 
-const REPO = "stablyai/orca";
 const DESKTOP_ID = "orca-ide";
 
 /** Where the app and its menu entry live. */
@@ -52,64 +50,10 @@ export function appPaths(): {
 
 /** The AppImage asset for this machine, and the yml file that may list it. */
 export function assetNames(): { asset: string; yml: string } {
-  const arch = process.arch === "arm64" ? "arm64" : "x86_64";
-  if (arch === "arm64") {
+  if (process.arch === "arm64") {
     return { asset: "orca-linux-arm64.AppImage", yml: "latest-linux-arm64.yml" };
   }
   return { asset: "orca-linux.AppImage", yml: "latest-linux.yml" };
-}
-
-/** Fetch a URL, following redirects. Returns the response body. */
-export async function fetchText(url: string): Promise<string> {
-  const response = await fetch(url, {
-    redirect: "follow",
-    headers: { "User-Agent": "orca-box-installer" },
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  return await response.text();
-}
-
-/** Fetch a URL to a file, following redirects. */
-export async function fetchToFile(url: string, dest: string): Promise<void> {
-  const response = await fetch(url, {
-    redirect: "follow",
-    headers: { "User-Agent": "orca-box-installer" },
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-  await Bun.write(dest, response);
-}
-
-/** The SHA-256 of a file, as hex. */
-export function sha256File(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-/**
- * The SHA-512 the release's latest-linux.yml publishes for an asset.
- *
- * The file is a YAML list; the sha512 belongs to the entry whose url is
- * the asset we downloaded.
- */
-export function sha512FromYml(yml: string, asset: string): string {
-  let current = "";
-  for (const raw of yml.split("\n")) {
-    const line = raw.trim().replace(/^-\s*/, "").trim();
-    if (line.startsWith("url:")) {
-      current = line.slice("url:".length).trim().replace(/^["']|["']$/g, "");
-    } else if (line.startsWith("sha512:") && current === asset) {
-      return line.slice("sha512:".length).trim().replace(/^["']|["']$/g, "");
-    }
-  }
-  return "";
-}
-
-/** The SHA-512 of a file, as base64 (how the yml lists it). */
-export function sha512FileBase64(path: string): string {
-  return createHash("sha512").update(readFileSync(path)).digest("base64");
 }
 
 /** Tell desktop environments about the change. */
@@ -137,94 +81,14 @@ export function refreshMenus(apps: string): void {
 export async function installAppImage(from: string): Promise<void> {
   const { asset, yml } = assetNames();
   const { dir, dest } = appPaths();
-  const api = process.env.ORCA_BOX_GITHUB_API ?? "https://api.github.com";
 
   mkdirSync(dir, { recursive: true });
   const work = join(dataWork(), "appimage");
+  rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const newApp = join(work, "new.AppImage");
 
-  let version = "";
-
-  if (from) {
-    if (!existsSync(from)) die(`no such file: ${from}`);
-    copyFileSync(from, newApp);
-    say(`Installing ${from}`);
-  } else {
-    say("Looking up the latest Orca release");
-    let release: unknown;
-    try {
-      release = JSON.parse(
-        await fetchText(`${api}/repos/${REPO}/releases/latest`),
-      );
-    } catch {
-      die(
-        "couldn't reach GitHub's API. Download Orca from https://orca.dev and run: orca-box-install-orca --from FILE",
-      );
-    }
-    const info = await releaseInfo(
-      release as Parameters<typeof releaseInfo>[0],
-      assetNames(),
-    );
-    version = info.version;
-    if (!info.url) {
-      die(
-        `release ${version || "latest"} has no ${asset}. Download Orca from https://orca.dev and run: orca-box-install-orca --from FILE`,
-      );
-    }
-
-    // Already have exactly this build? (Orca's updater may have got there first.)
-    if (info.sha256 && existsSync(dest) && sha256File(dest) === info.sha256) {
-      say(`Orca ${version} is already installed at ${dest}`);
-    } else {
-      say(`Downloading Orca ${version} (${asset})`);
-      try {
-        await fetchToFile(info.url, newApp);
-      } catch (err) {
-        die(`couldn't download Orca: ${(err as Error).message}`);
-      }
-
-      if (info.sha256) {
-        if (sha256File(newApp) !== info.sha256) {
-          die("SHA-256 of the download doesn't match GitHub's digest; not installing");
-        }
-        say("Verified SHA-256 against GitHub's digest");
-      } else if (info.ymlUrl) {
-        let ymlText = "";
-        try {
-          ymlText = await fetchText(info.ymlUrl);
-        } catch {
-          ymlText = "";
-        }
-        if (ymlText) {
-          const want = sha512FromYml(ymlText, asset);
-          if (!want) {
-            die(`no sha512 for this file in ${yml}; not installing`);
-          }
-          if (sha512FileBase64(newApp) !== want) {
-            die(`the download doesn't match the SHA-512 in ${yml}; not installing`);
-          }
-          say(`Verified SHA-512 against ${yml}`);
-        } else if (process.env.ORCA_BOX_ALLOW_UNVERIFIED === "1") {
-          warn(
-            `no checksum published for ${asset}; installing unverified (ORCA_BOX_ALLOW_UNVERIFIED=1)`,
-          );
-        } else {
-          die(
-            `no checksum published for ${asset}, so it can't be verified. Set ORCA_BOX_ALLOW_UNVERIFIED=1 to install anyway.`,
-          );
-        }
-      } else if (process.env.ORCA_BOX_ALLOW_UNVERIFIED === "1") {
-        warn(
-          `no checksum published for ${asset}; installing unverified (ORCA_BOX_ALLOW_UNVERIFIED=1)`,
-        );
-      } else {
-        die(
-          `no checksum published for ${asset}, so it can't be verified. Set ORCA_BOX_ALLOW_UNVERIFIED=1 to install anyway.`,
-        );
-      }
-    }
-  }
+  const { version } = await fetchOrca({ from, dest: newApp, asset, ymls: [yml], installed: dest });
 
   if (existsSync(newApp)) {
     // Is it even an AppImage?
@@ -277,7 +141,7 @@ export async function installAppImage(from: string): Promise<void> {
       warn(
         "couldn't extract Orca, and this system has no FUSE to mount it with;\n" +
           "    install fuse3 (or fuse) with your package manager, then rerun\n" +
-          "    orca-box-install-orca",
+          "    orca-box install-orca",
       );
     }
   }

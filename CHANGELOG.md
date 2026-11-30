@@ -7,6 +7,29 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- One command: `orca-box setup`, `orca-box update`, `orca-box archive`,
+  `orca-box login`, `orca-box configure-orca` and `orca-box install-orca`
+  replace the separate `orca-box-*` commands, which setup takes away. An
+  Archive Script that runs `~/.local/bin/orca-box-archive` needs changing
+  to `orca-box archive`; the old names still work as the first argument.
+- Updates are automatic: any run of `orca-box` starts
+  `orca-box update --quiet` in the background, at most once an hour
+  (`ORCA_BOX_AUTO_UPDATE=0` to turn it off). The update compares the
+  installed program with the release's `SHA256SUMS` first, so it downloads
+  nothing when there is nothing new. `--enable-auto` and `--disable-auto`
+  are gone, and setup removes the systemd timer, launchd agent or
+  scheduled task they made.
+- The GitHub token comes from `gh auth token` alone, and is passed as both
+  `GH_TOKEN` and `GH_ENTERPRISE_TOKEN` (with `GH_HOST`, if set). orca-box
+  no longer reads gh's settings file or the macOS keychain itself.
+- The lock on a workspace's box is a lock file with the holder's process
+  id on every platform, instead of `flock`, `lockf` or a lock file
+  depending on the platform.
+
+### Fixed
+- The tests no longer pick up the GitHub token of whoever runs them.
+
 ## [1.7.23]
 
 ### Fixed

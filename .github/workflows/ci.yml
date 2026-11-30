@@ -64,8 +64,8 @@ jobs:
 
       - name: Check the built program works
         run: |
-          ./dist/orca-box-linux-x64 orca-box --help > /dev/null
-          ./dist/orca-box-linux-x64 orca-box-setup --help > /dev/null
+          ./dist/orca-box-linux-x64 --help > /dev/null
+          ./dist/orca-box-linux-x64 setup --help > /dev/null
           ./dist/orca-box-linux-x64 --version
 
       - name: Check the musl build is musl
@@ -114,18 +114,17 @@ jobs:
       - name: Check the built program works
         run: |
           asset="$(ls dist/orca-box-darwin-*)"
-          "$asset" orca-box --help > /dev/null
-          "$asset" orca-box-setup --help > /dev/null
+          "$asset" --help > /dev/null
+          "$asset" setup --help > /dev/null
           "$asset" --version
 
-      - name: Check the program knows it is on macOS
+      - name: Check a subcommand runs through a link
         run: |
-          # The command names have to survive being run through a symlink,
-          # and macOS has no /proc to read them from.
+          # The setup links ~/.local/bin/orca-box to the program.
           asset="$(ls dist/orca-box-darwin-*)"
           mkdir -p "$HOME/.local/bin"
-          ln -sf "$PWD/$asset" "$HOME/.local/bin/orca-box-archive"
-          "$HOME/.local/bin/orca-box-archive" --help | grep -q orca-box-archive
+          ln -sf "$PWD/$asset" "$HOME/.local/bin/orca-box"
+          "$HOME/.local/bin/orca-box" archive --help | grep -q "orca-box archive"
 
   # The program has to work on Windows as well, so it is built and
   # started there too.
@@ -160,16 +159,14 @@ jobs:
 
       - name: Check the built program works
         run: |
-          .\dist\orca-box-windows-x64.exe orca-box --help > $null
-          .\dist\orca-box-windows-x64.exe orca-box-setup --help > $null
+          .\dist\orca-box-windows-x64.exe --help > $null
+          .\dist\orca-box-windows-x64.exe setup --help > $null
           .\dist\orca-box-windows-x64.exe --version
 
-      - name: Check the commands are started by name
+      - name: Check a subcommand runs
         run: |
-          # Windows has no links, so the commands are started by naming
-          # the command as the first argument.
-          .\dist\orca-box-windows-x64.exe orca-box-archive --help |
-            Select-String -Pattern "orca-box-archive"
+          .\dist\orca-box-windows-x64.exe archive --help |
+            Select-String -Pattern "orca-box archive"
 
   # The release is made when the program and every platform's build
   # have passed: it carries the executables, so a broken one must not be

@@ -1,7 +1,7 @@
 /**
  * Mock Orca daemon.
  *
- * Serves the two calls orca-box-configure-orca makes over Orca's private
+ * Serves the two calls orca-box configure-orca makes over Orca's private
  * local socket: settings.getAgentLaunch and settings.mutateAgentLaunch.
  *
  * Usage: orca-daemon.ts <user-data-dir> <socket-path>

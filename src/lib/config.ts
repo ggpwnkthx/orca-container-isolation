@@ -25,6 +25,7 @@ export const SETTINGS_KEYS = [
   "ORCA_BOX_NO_NEW_PRIVILEGES",
   "ORCA_BOX_SHM_SIZE",
   "ORCA_BOX_BROWSER",
+  "ORCA_BOX_AUTO_UPDATE",
 ] as const;
 
 export type SettingKey = (typeof SETTINGS_KEYS)[number];
@@ -44,6 +45,8 @@ const DEFAULTS: Record<SettingKey, string> = {
   ORCA_BOX_SHM_SIZE: "1g",
   // The image gets a browser (and Playwright) unless this is 0.
   ORCA_BOX_BROWSER: "1",
+  // Check for an update at most once an hour, in the background.
+  ORCA_BOX_AUTO_UPDATE: "1",
 };
 
 const known = new Set<string>(SETTINGS_KEYS);

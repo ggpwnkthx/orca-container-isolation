@@ -12,12 +12,10 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { sha512FromYml } from "../src/lib/appimage.ts";
+import { releaseInfo, sha512FromYml } from "../src/lib/release.ts";
 import { assetNames } from "../src/lib/app.ts";
-import { releaseInfo } from "../src/lib/release.ts";
-import { invokeName, invokeNameFrom, psCmdlineName } from "../src/lib/invoke.ts";
 import { hasCommand, findCommand } from "../src/lib/which.ts";
-import { findGh, ghSettingsHosts } from "../src/lib/gh.ts";
+import { findGh } from "../src/lib/gh.ts";
 import { hasSubidRange, orcaCommandPrefix, quoteCommandPath } from "../src/lib/setup.ts";
 import { BoxLock } from "../src/lib/box.ts";
 import { macAssetNames } from "../src/lib/macapp.ts";
@@ -116,6 +114,18 @@ function buildMock(name: string, out: string): void {
   }
 }
 
+/**
+ * This process's environment, without what would leak the host's own
+ * GitHub login into the program under test: gh reads these first.
+ */
+function hostEnv(): Record<string, string | undefined> {
+  const env = { ...process.env };
+  for (const key of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST", "GH_CONFIG_DIR"]) {
+    delete env[key];
+  }
+  return env;
+}
+
 /** Run the program with the mock engine, capturing the engine's log. */
 function run(args: string[], env: Record<string, string> = {}): {
   output: string;
@@ -134,7 +144,7 @@ function run(args: string[], env: Record<string, string> = {}): {
     {
       cwd: repo,
       env: {
-        ...process.env,
+        ...hostEnv(),
         HOME: home,
         // Windows asks for the home folder under another name.
         USERPROFILE: home,
@@ -335,16 +345,13 @@ function ghDir(): string {
 /**
  * Put a hosts.yml in the test home, and return the way to take it away.
  *
- * The file is what says the host's gh has credentials to share. The
- * token is only in the file where gh has no credential store to keep it
- * in, which is Linux; elsewhere it is asked of gh.
+ * The file is what says the host's gh is set up, with settings to share.
  */
-function writeHosts(host: string, token = ""): () => void {
+function writeHosts(host: string): () => void {
   const dir = ghDir();
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "hosts.yml");
-  const oauth = token ? `    oauth_token: ${token}\n` : "";
-  writeFileSync(file, `${host}:\n    user: test\n${oauth}    git_protocol: ssh\n`);
+  writeFileSync(file, `${host}:\n    user: test\n    git_protocol: ssh\n`);
   return () => rmSync(file, { force: true });
 }
 
@@ -386,18 +393,18 @@ describe("running a box", () => {
 
   test("it runs the agent in the workspace's box", () => {
     // The box is made here, so the log says which worktree it is for.
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain("PODMAN exec -i");
     expect(engineLog(result)).toContain(worktreePath());
   });
 
   test("an existing box is reused, not recreated", () => {
-    const { log } = run(["orca-box", "claude"]);
+    const { log } = run(["claude"]);
     expect(log).not.toContain("PODMAN run -d");
   });
 
   test("a box Podman reports as running is replaced if crun says it is stopped", () => {
-    const result = run(["orca-box", "pi", "--model", "test-model"], {
+    const result = run(["pi", "--model", "test-model"], {
       FAKE_EXEC_FAILURE: "stale",
     });
     const actions = result.log
@@ -410,7 +417,7 @@ describe("running a box", () => {
   });
 
   test("an unrelated Podman exec failure leaves the existing box in place", () => {
-    const { log, code } = run(["orca-box", "claude"], {
+    const { log, code } = run(["claude"], {
       FAKE_EXEC_FAILURE: "permission",
     });
     expect(log).not.toContain("PODMAN rm -f");
@@ -419,13 +426,13 @@ describe("running a box", () => {
   });
 
   test("the container drops all capabilities", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain("--cap-drop=all");
     expect(engineLog(result)).toContain("--security-opt no-new-privileges");
   });
 
   test("the scratch folder is in the home folder, so it survives the box", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     // TMPDIR is in the home volume, not in the container's own
     // filesystem: /tmp goes when the box goes.
     expect(engineLog(result)).toContain("TMPDIR=/home/node/.tmp/");
@@ -433,13 +440,13 @@ describe("running a box", () => {
   });
 
   test("the box says what survives, for the agents in it", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain(".orca-box.md");
     expect(engineLog(result)).toContain("ms-playwright");
   });
 
   test("the box says which orca-box made it", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     // A label on the box, so it can be traced back to the program that
     // made it, and a version in the environment, for the agent in it.
     expect(engineLog(result)).toContain("orca.version=");
@@ -447,13 +454,13 @@ describe("running a box", () => {
   });
 
   test("the .git directory is read-only by default", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     const gitDir = gitCommonDir();
     expect(engineLog(result)).toContain(`-v ${gitDir}:${containerPath(gitDir)}:ro`);
   });
 
   test("rw mode makes .git writable but keeps hooks read-only", () => {
-    const result = run(["orca-box", "claude"], {
+    const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GIT: "rw",
     });
@@ -468,14 +475,14 @@ describe("running a box", () => {
   });
 
   test("the host's skills are mounted read-only", () => {
-    const result = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     // The host side of the mount is the path as the system writes it.
     const skills = join(home, ".agents/skills");
     expect(engineLog(result)).toContain(`-v ${skills}:${containerPath(skills)}:ro`);
   });
 
   test("ORCA_BOX_SKILLS=0 turns the skill mounts off", () => {
-    const { log } = run(["orca-box", "claude"], {
+    const { log } = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_SKILLS: "0",
     });
@@ -483,12 +490,12 @@ describe("running a box", () => {
   });
 
   test("the gh credentials are only mounted when asked for", () => {
-    const without = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const without = run(["claude"], { FAKE_EXISTING: "0" });
     expect(without.log).not.toContain(ghDir());
 
     const hosts = writeHosts("github.com");
     try {
-      const with_ = run(["orca-box", "claude"], {
+      const with_ = run(["claude"], {
         FAKE_EXISTING: "0",
         ORCA_BOX_GH_AUTH: "1",
       });
@@ -500,8 +507,8 @@ describe("running a box", () => {
 
   test("a gh folder with no credentials in it is not mounted", () => {
     // An empty folder would hide the credentials a box wrote to the
-    // shared home (orca-box-login), and the sign-in would be lost.
-    const result = run(["orca-box", "claude"], {
+    // shared home (orca-box login), and the sign-in would be lost.
+    const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GH_AUTH: "1",
     });
@@ -509,10 +516,10 @@ describe("running a box", () => {
   });
 
   test("the box says whether it was made with the gh credentials", () => {
-    const without = run(["orca-box", "claude"], { FAKE_EXISTING: "0" });
+    const without = run(["claude"], { FAKE_EXISTING: "0" });
     expect(without.log).toContain("orca.gh=0");
 
-    const with_ = run(["orca-box", "claude"], {
+    const with_ = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GH_AUTH: "1",
     });
@@ -523,7 +530,7 @@ describe("running a box", () => {
     // On macOS and Windows gh keeps the token in the system credential
     // store, so it is not in the file that is mounted: it has to be
     // passed another way.
-    const result = run(["orca-box", "claude"], {
+    const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GH_AUTH: "1",
     });
@@ -536,34 +543,53 @@ describe("running a box", () => {
   test("the gh token reaches the container", () => {
     // The engine takes the value of a variable it is given by name from
     // its own environment, so the token has to be in the environment the
-    // engine is started with. A variable set in the program's own
-    // environment is not: it has to be passed on.
-    const result = run(["orca-box", "claude"], {
+    // engine is started with.
+    const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GH_AUTH: "1",
     });
     expect(result.envLog).toContain("GH_TOKEN=gho_testtoken");
   });
 
-  test("an enterprise host gets the token under the name gh looks for", () => {
-    // gh ignores GH_TOKEN for an enterprise host: there it looks for
-    // GITHUB_ENTERPRISE_TOKEN.
-    const hosts = writeHosts("ghe.example.com");
-    try {
-      const result = run(["orca-box", "claude"], {
-        FAKE_EXISTING: "0",
-        ORCA_BOX_GH_AUTH: "1",
-      });
-      expect(result.log).toContain("-e GITHUB_ENTERPRISE_TOKEN");
-      expect(result.envLog).toContain("GITHUB_ENTERPRISE_TOKEN=gho_testtoken");
-      expect(result.envLog).toContain("GH_HOST=ghe.example.com");
-    } finally {
-      hosts();
-    }
+  test("the token is asked of the host's gh, and of nothing else", () => {
+    // gh knows where its token is: the environment, the credential store
+    // or its settings file.
+    const result = run(["claude"], {
+      FAKE_EXISTING: "0",
+      ORCA_BOX_GH_AUTH: "1",
+    });
+    expect(result.log).toContain("GH auth token\n");
+  });
+
+  test("the token works for an enterprise host too", () => {
+    // gh ignores GH_TOKEN for an enterprise host and reads
+    // GH_ENTERPRISE_TOKEN there; GH_HOST says which host the host's gh
+    // picked, so the box's gh picks the same one.
+    const result = run(["claude"], {
+      FAKE_EXISTING: "0",
+      ORCA_BOX_GH_AUTH: "1",
+      GH_HOST: "ghe.example.com",
+    });
+    expect(result.log).toContain("-e GH_ENTERPRISE_TOKEN");
+    expect(result.log).toContain("-e GH_HOST");
+    expect(result.envLog).toContain("GH_ENTERPRISE_TOKEN=gho_testtoken");
+    expect(result.envLog).toContain("GH_HOST=ghe.example.com");
+  });
+
+  test("gh is found without being on the PATH", () => {
+    // The program is usually started by a desktop app, whose PATH is a
+    // short one.
+    const result = run(["claude"], {
+      FAKE_EXISTING: "0",
+      ORCA_BOX_GH_AUTH: "1",
+      PATH: noGhBin,
+      GH_PATH: join(bin, mockName("gh")),
+    });
+    expect(result.envLog).toContain("GH_TOKEN=gho_testtoken");
   });
 
   test("no token is passed when the host is not logged in", () => {
-    const result = run(["orca-box", "claude"], {
+    const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GH_AUTH: "1",
       FAKE_GH_TOKEN: "",
@@ -571,132 +597,44 @@ describe("running a box", () => {
     expect(result.log).not.toContain("-e GH_TOKEN");
   });
 
-  test("the gh host is passed with the token", () => {
-    // A GitHub Enterprise host: gh has to be told which one to use.
-    const hosts = writeHosts("ghe.example.com");
+  test("the box says when the host's gh gave no token", () => {
+    // gh is set up on the host, but not logged in: say so, rather than
+    // let the agent find an unauthenticated gh.
+    const hosts = writeHosts("github.com");
     try {
-      const result = run(["orca-box", "claude"], {
+      const result = run(["claude"], {
         FAKE_EXISTING: "0",
         ORCA_BOX_GH_AUTH: "1",
+        FAKE_GH_TOKEN: "",
       });
-      expect(result.log).toContain("-e GH_HOST");
+      expect(result.output).toContain("gave no token");
+      expect(result.output).toContain("orca-box login");
     } finally {
       hosts();
     }
-  });
-
-  test("the token is captured with gh auth token, on the host", () => {
-    // The token is in the system credential store on macOS and Windows,
-    // and only the host's gh can read it: so the host's gh is asked, and
-    // it is asked for the token of the host it is logged in to.
-    const result = run(["orca-box", "claude"], {
-      FAKE_EXISTING: "0",
-      ORCA_BOX_GH_AUTH: "1",
-    });
-    expect(result.log).toContain("GH auth token --hostname github.com");
-    expect(result.envLog).toContain("GH_TOKEN=gho_testtoken");
-  });
-
-  test("the token is found without gh on the PATH", () => {
-    // The program is usually started by a desktop app, whose PATH is a
-    // short one, so gh is not on it: the token in the gh settings file
-    // is used instead of asking gh.
-    const hosts = writeHosts("github.com", "gho_fromthefile");
-    try {
-      const result = run(["orca-box", "claude"], {
-        FAKE_EXISTING: "0",
-        ORCA_BOX_GH_AUTH: "1",
-        PATH: noGhBin,
-      });
-      expect(result.envLog).toContain("GH_TOKEN=gho_fromthefile");
-      expect(result.envLog).toContain("GH_HOST=github.com");
-    } finally {
-      hosts();
-    }
-  });
-
-  test("the host of the token in the settings file is passed on", () => {
-    // An enterprise host: gh ignores GH_TOKEN there, so the token goes
-    // under the name gh looks for.
-    const hosts = writeHosts("ghe.example.com", "gho_fromthefile");
-    try {
-      const result = run(["orca-box", "claude"], {
-        FAKE_EXISTING: "0",
-        ORCA_BOX_GH_AUTH: "1",
-        PATH: noGhBin,
-      });
-      expect(result.envLog).toContain("GITHUB_ENTERPRISE_TOKEN=gho_fromthefile");
-      expect(result.envLog).toContain("GH_HOST=ghe.example.com");
-    } finally {
-      hosts();
-    }
-  });
-
-  test("the box says when no token could be found", () => {
-    // The host is not logged in, and there is no token to be had: say so,
-    // rather than let the agent find an unauthenticated gh.
-    const result = run(["orca-box", "claude"], {
-      FAKE_EXISTING: "0",
-      ORCA_BOX_GH_AUTH: "1",
-      FAKE_GH_TOKEN: "",
-    });
-    expect(result.output).toContain("no GitHub token found");
-    expect(result.output).toContain("orca-box-login");
   });
 
   test("a box made without the gh credentials says so", () => {
     // The credentials are a mount, so a box that is already running keeps
     // the mounts it was made with: say so, rather than let the agent
     // find an unauthenticated gh and wonder why.
-    const result = run(["orca-box", "claude"], {
+    const result = run(["claude"], {
       FAKE_EXISTING: "1",
       FAKE_GH: "0",
       ORCA_BOX_GH_AUTH: "1",
     });
     expect(result.output).toContain("started without your gh credentials");
-    expect(result.output).toContain("orca-box-archive");
+    expect(result.output).toContain("orca-box archive");
   });
 
   test("an invalid ORCA_BOX_GIT is rejected", () => {
-    const { output, code } = run(["orca-box", "claude"], { ORCA_BOX_GIT: "maybe" });
+    const { output, code } = run(["claude"], { ORCA_BOX_GIT: "maybe" });
     expect(output).toContain("ORCA_BOX_GIT must be ro or rw");
     expect(code).toBe(2);
   });
 });
 
-describe("the host's gh settings", () => {
-  test("the hosts and their tokens are read from the settings file", () => {
-    const dir = join(work, "ghsettings");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, "hosts.yml"),
-      [
-        "# the hosts this gh knows",
-        "github.com:",
-        "    user: test",
-        "    oauth_token: gho_plain",
-        "    git_protocol: https",
-        "ghe.example.com:",
-        "    user: other",
-        "    users:",
-        "        someone:",
-        "            oauth_token: ghe_plain",
-        "",
-      ].join("\n"),
-    );
-    const before = process.env.GH_CONFIG_DIR;
-    process.env.GH_CONFIG_DIR = dir;
-    try {
-      const hosts = ghSettingsHosts();
-      expect(hosts.map((h) => h.host)).toEqual(["github.com", "ghe.example.com"]);
-      expect(hosts[0]?.token).toBe("gho_plain");
-      expect(hosts[1]?.token).toBe("ghe_plain");
-    } finally {
-      if (before === undefined) delete process.env.GH_CONFIG_DIR;
-      else process.env.GH_CONFIG_DIR = before;
-    }
-  });
-
+describe("the host's gh", () => {
   test("gh is found where it is installed, not only on the PATH", () => {
     // GH_PATH is the variable gh itself uses to say where it is.
     const fake = join(work, "gh-in-a-folder");
@@ -714,31 +652,30 @@ describe("the host's gh settings", () => {
 });
 
 describe("the command line", () => {
-  test("every tool prints its usage", () => {
-    for (const tool of [
-      "orca-box",
-      "orca-box-archive",
-      "orca-box-login",
-      "orca-box-configure-orca",
-      "orca-box-install-orca",
-      "orca-box-update",
-      "orca-box-setup",
-    ]) {
-      const { output } = run([tool, "--help"]);
-      expect(output).toContain(tool);
+  test("every command prints its usage", () => {
+    const { output } = run(["--help"]);
+    expect(output).toContain("orca-box <agent>");
+    for (const command of ["archive", "login", "configure-orca", "install-orca", "update", "setup"]) {
+      const { output } = run([command, "--help"]);
+      expect(output).toContain(`orca-box ${command}`);
     }
   });
 
   test("an unknown option is rejected", () => {
-    const { output, code } = run(["orca-box-update", "--nope"]);
+    const { output, code } = run(["update", "--nope"]);
     expect(output).toContain("unknown option");
     expect(code).toBe(2);
   });
 
   test("orca-box with no arguments says how to use it", () => {
-    const { output, code } = run(["orca-box"]);
-    expect(output).toContain("usage: orca-box <agent>");
-    expect(code).toBe(2);
+    const { output, code } = run([]);
+    expect(output).toContain("orca-box <agent>");
+    expect(code).toBe(0);
+  });
+
+  test("an agent's own --help goes to the agent", () => {
+    const { log } = run(["claude", "--help"]);
+    expect(log).toContain(" claude --help");
   });
 });
 
@@ -774,7 +711,7 @@ describe("talking to Orca", () => {
           [
             process.execPath,
             join(import.meta.dir, "..", "src", "main.ts"),
-            "orca-box-configure-orca",
+            "configure-orca",
             ...args,
           ],
           {
@@ -911,25 +848,33 @@ describe("the lock on the box", () => {
     mkdirSync(dir, { recursive: true });
     const lock = new BoxLock(dir, "demo");
     expect(await lock.acquire(5)).toBe(true);
+    expect(readFileSync(lock.file, "utf8").trim()).toBe(String(process.pid));
     lock.release();
+    expect(existsSync(lock.file)).toBe(false);
   });
 
-  test("it works without flock, with a lock file of its own", async () => {
-    // macOS has no flock; the lock file takes over there.
-    const dir = join(work, "locks-noflock");
+  test("a held lock makes the next launch wait", async () => {
+    const dir = join(work, "locks-held");
     mkdirSync(dir, { recursive: true });
-    const saved = process.env.PATH;
+    const first = new BoxLock(dir, "demo");
+    expect(await first.acquire(5)).toBe(true);
     try {
-      process.env.PATH = join(work, "empty-path");
-      mkdirSync(join(work, "empty-path"), { recursive: true });
-      const lock = new BoxLock(dir, "demo");
-      expect(await lock.acquire(5)).toBe(true);
-      expect(existsSync(lock.file)).toBe(true);
-      lock.release();
-      expect(existsSync(lock.file)).toBe(false);
+      // This process is alive, so the lock is held.
+      expect(await new BoxLock(dir, "demo").acquire(0.5)).toBe(false);
     } finally {
-      process.env.PATH = saved;
+      first.release();
     }
+  });
+
+  test("a lock left by a process that is gone is taken over", async () => {
+    const dir = join(work, "locks-stale");
+    mkdirSync(dir, { recursive: true });
+    const lock = new BoxLock(dir, "demo");
+    // A process that has exited: its id is free.
+    const gone = Bun.spawnSync([process.execPath, "--version"]).pid;
+    writeFileSync(lock.file, `${gone}\n`);
+    expect(await lock.acquire(5)).toBe(true);
+    lock.release();
   });
 });
 
@@ -988,18 +933,9 @@ describe("the subordinate id ranges", () => {
   });
 });
 
-describe("the invocation name", () => {
-  // Windows has no links: the commands are .cmd files that name the
-  // command in the environment, which the other tests cover.
-  test.skipIf(isWindows())("it is the name the process was called by, so symlinks work", () => {
-    // The name comes from /proc/self/cmdline, which is what the kernel saw:
-    // a link named orca-box-archive keeps that name, even though the
-    // runtime resolves argv[1] to the real file.
-    const bin = join(work, "bin");
-    mkdirSync(bin, { recursive: true });
-
-    // The real program, built if it isn't there yet: a link named
-    // orca-box-archive must dispatch to the archive command.
+describe("the installed command", () => {
+  test.skipIf(isWindows())("a link to the installed program runs its subcommands", () => {
+    // The setup puts the program in place and links orca-box to it.
     const built = join(work, "orca-box-bin");
     if (!existsSync(built)) {
       Bun.spawnSync([
@@ -1011,33 +947,18 @@ describe("the invocation name", () => {
         join(import.meta.dir, "..", "src", "main.ts"),
       ]);
     }
-    // Installed, as the setup puts it: a copy that is not installed would
-    // set itself up first.
     const installed = installProgram(built);
-    const link = join(bin, "orca-box-archive");
+    const link = join(work, "link-bin", "orca-box");
+    mkdirSync(join(work, "link-bin"), { recursive: true });
     if (!existsSync(link)) symlinkSync(installed, link);
 
-    // Run through the link: the name it was called by survives.
-    const proc = Bun.spawnSync([link, "--help"], {
-      env: { ...process.env, HOME: home },
+    const proc = Bun.spawnSync([link, "archive", "--help"], {
+      env: { ...hostEnv(), HOME: home, ORCA_BOX_AUTO_UPDATE: "0" },
       stdout: "pipe",
       stderr: "pipe",
     });
     const output = new TextDecoder().decode(proc.stdout);
-    expect(output).toContain("orca-box-archive");
+    expect(output).toContain("orca-box archive");
     expect(output).toContain("remove agent boxes right away");
-  });
-
-  test("it is this process's own name", () => {
-    // Under bun test, the process was called "bun".
-    expect(invokeName()).toBe(invokeName(process.argv[1]));
-  });
-
-  test.skipIf(isWindows())("the name can be read from ps, as macOS needs", () => {
-    // macOS has no /proc, so the name comes from `ps`. This is the same
-    // call macOS makes, and it has to give the same answer.
-    const name = psCmdlineName(process.pid);
-    expect(name).not.toBeNull();
-    expect(name).toBe(invokeName());
   });
 });

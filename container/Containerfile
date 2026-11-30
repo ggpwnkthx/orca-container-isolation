@@ -1,5 +1,5 @@
 # Image shared by every per-worktree agent container.
-# Built by orca-box as localhost/orca-agents:latest (orca-box-setup --update to refresh).
+# Built by orca-box as localhost/orca-agents:latest (orca-box setup --update to refresh).
 FROM docker.io/library/node:24-bookworm
 
 # The agent image needs: git, ripgrep, fd, jq, python, a compiler for

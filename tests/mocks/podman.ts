@@ -38,7 +38,7 @@ if (envLog) {
   try {
     appendFileSync(
       envLog,
-      `GH_TOKEN=${process.env.GH_TOKEN ?? ""} GH_HOST=${process.env.GH_HOST ?? ""} GITHUB_ENTERPRISE_TOKEN=${process.env.GITHUB_ENTERPRISE_TOKEN ?? ""}\n`,
+      `GH_TOKEN=${process.env.GH_TOKEN ?? ""} GH_HOST=${process.env.GH_HOST ?? ""} GH_ENTERPRISE_TOKEN=${process.env.GH_ENTERPRISE_TOKEN ?? ""}\n`,
     );
   } catch {
     // The log is for the tests to read.

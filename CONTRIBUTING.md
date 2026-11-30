@@ -76,12 +76,12 @@ checksums to the GitHub Release. It makes the tag for the version in
 the VERSION file, so the version and the release are never out of step;
 a tag pushed by hand works too, as long as it is the version. People
 install by downloading the executable for their machine and running it;
-there is no bootstrapper script. `orca-box-update` fetches the latest
+there is no bootstrapper script. `orca-box update` fetches the latest
 release and checks it against the published checksum, so a released
 version is what users get; `main` stays the moving target.
 
 ## Reporting a bug
 
 Open an issue with what you ran, what you expected and what happened. If it
-involves a container, include the output of `orca-box-setup` and your
+involves a container, include the output of `orca-box setup` and your
 `~/.config/orca-box/config`.

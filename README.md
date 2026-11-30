@@ -92,17 +92,17 @@ Orca runs them in a box.
 ### The first run
 
 The file you download is not the program you keep: it installs *itself*
-and then it is the program you keep, with the commands beside it. So:
+and then it is the program you keep, with the `orca-box` command linked
+to it. So:
 
 | You run | What happens |
 | --- | --- |
 | the downloaded file, with no arguments | it installs itself and sets everything up |
 | the downloaded file, with an agent (`… claude`) | it sets itself up, then runs the agent |
-| a command (`orca-box`, `orca-box-archive`, …) | that command, as usual |
+| `orca-box` with a command or an agent | that, as usual |
 
-Which command a name means is a question about the name; whether the
-program is set up yet is a question about the program, and the program
-answers it by looking at where it is installed.
+Whether the program is set up yet is a question about the program, and
+the program answers it by looking at where it is installed.
 
 To check the download, compare it with the checksum in the release:
 
@@ -116,7 +116,7 @@ On macOS, `~/.local/bin` isn't on your PATH by default, so add it once:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-On Windows the commands go to `%LOCALAPPDATA%\orca-box\bin`, and the
+On Windows the command goes to `%LOCALAPPDATA%\orca-box\bin`, and the
 setup adds that folder to your PATH for you.
 
 ### Options
@@ -125,42 +125,57 @@ setup adds that folder to your PATH for you.
 | --- | --- |
 | `--git=rw` | let agents stage and commit (default: read-only `.git`) |
 | `--yolo` | set the agents to Yolo permissions (the container is the boundary). Orca has no Yolo mode for every agent: pi has none, and for it the permission is left as it was |
-| `--gh-auth` | give agents your GitHub credentials, read-only (boxes that are already running need `orca-box-archive`) |
+| `--gh-auth` | give agents your GitHub credentials, read-only (boxes that are already running need `orca-box archive`) |
 | `--no-orca-app` | don't download or update the Orca app |
 
-`orca-box-setup --help` has the full list.
+`orca-box setup --help` has the full list.
 
 ## What gets installed
 
 | Where | What |
 | --- | --- |
 | `~/.local/share/orca-box/` | the program and its data |
-| `~/.local/bin/` | the `orca-box` commands (links into the above) |
+| `~/.local/bin/orca-box` | the `orca-box` command (a link to the above) |
 | `~/.config/orca-box/` | the settings |
 | `~/AppImages/` | the Orca app itself (Linux) |
 | `~/Applications/Orca.app` | the Orca app itself (macOS) |
 | `~/.local/share/applications/` | the Orca menu entry (Linux) |
-| `~/.config/systemd/user/` | the daily update timer, if you enable it (Linux) |
-| `~/Library/LaunchAgents/` | the daily update agent, if you enable it (macOS) |
 | `%LOCALAPPDATA%\orca-box\` | the program (`orca-box.exe`) and its data (Windows) |
-| `%LOCALAPPDATA%\orca-box\bin\` | the `orca-box` commands (Windows) |
+| `%LOCALAPPDATA%\orca-box\bin\orca-box.cmd` | the `orca-box` command (Windows) |
 | `%APPDATA%\orca-box\` | the settings (Windows) |
 
-Each command acts on the name it is called by:
+There is one command, with subcommands:
 
 | Command | What it does |
 | --- | --- |
 | `orca-box AGENT [ARGS]` | run an agent in the current workspace's box |
-| `orca-box-login` | sign in to the agents once, for every box |
-| `orca-box-archive [--all]` | remove boxes now instead of waiting for idle |
-| `orca-box-configure-orca` | point Orca's agents at `orca-box` (or `--unset`) |
-| `orca-box-install-orca` | install/update the Orca app + menu entry |
-| `orca-box-update` | update `orca-box` from the latest release |
-| `orca-box-setup` | the installer itself |
+| `orca-box login` | sign in to the agents once, for every box |
+| `orca-box archive [--all]` | remove boxes now instead of waiting for idle |
+| `orca-box configure-orca` | point Orca's agents at `orca-box` (or `--unset`) |
+| `orca-box install-orca` | install/update the Orca app + menu entry |
+| `orca-box update` | update `orca-box` from the latest release |
+| `orca-box setup` | the installer itself |
+
+The separate `orca-box-*` commands of older versions are gone; setup
+takes them away. An Archive Script that names one
+(`~/.local/bin/orca-box-archive`) needs changing to `orca-box archive`.
+On Windows, where the old Archive Script was
+`"…\orca-box.exe" orca-box-archive`, the old name still works as the
+first argument.
+
+### Updates
+
+`orca-box` keeps itself up to date: at most once an hour, any run of it
+starts `orca-box update --quiet` in the background. The update first
+compares the installed program with the release's `SHA256SUMS`, so when
+there is nothing new it downloads nothing else. It never restarts boxes or
+rebuilds the image; `orca-box update --agents --orca --restart` does all
+of that by hand. Set `ORCA_BOX_AUTO_UPDATE=0` (in the environment or
+`~/.config/orca-box/config`) to turn the background check off.
 
 ### The command Orca runs
 
-`orca-box-setup` points Orca's own Claude Code, Codex and pi agents at
+`orca-box setup` points Orca's own Claude Code, Codex and pi agents at
 orca-box, the same setting as Settings → Agents → <agent> → Command. The
 command is a little different on each platform:
 
@@ -186,22 +201,21 @@ Each Orca workspace gets its own container, built from
 - a named volume used as `$HOME`, shared by all boxes (so logins are shared)
 - your host's skills, read-only, added to the box's own
 - the GitHub CLI; with `ORCA_BOX_GH_AUTH=1` it also gets your `gh`
-  credentials: your gh settings folder is mounted read-only, and your
-  token is passed in the environment. The token is looked for where gh
-  looks for it: in the environment, in your gh settings file, and in the
-  system credential store (the login keychain on macOS, the credential
-  manager on Windows), where gh keeps it on the platforms that have one
-  and falls back to a plain-text file only where there is none. The
-  host's `gh` is asked for the credential store, and it is looked for
-  beyond the PATH as well, because the program is usually started by
-  Orca, whose own PATH is a short one. The token is passed to the
-  engine by name, so it is not in the command line, where every process
-  on the machine could read it; a GitHub Enterprise host also gets it as
-  `GITHUB_ENTERPRISE_TOKEN`, which is the name gh looks for there. Both
-  are decided when the box is made: a box that is already running keeps
-  the mounts it was made with, so run `orca-box-archive` after turning
-  the setting on or off. Signing in inside a box works too
-  (`orca-box-login`, then `gh auth login`): the boxes share one home, so
+  credentials: your gh settings folder is mounted read-only, and the
+  token `gh auth token` gives on the host is passed in the environment.
+  gh is the one place that knows where its token is (the environment,
+  the system credential store, or its own settings file), so it is the
+  only thing asked. The host's `gh` is looked for beyond the PATH as
+  well, because the program is usually started by Orca, whose own PATH
+  is a short one. The token is passed to the engine by name, so it is
+  not in the command line, where every process on the machine could
+  read it. It goes as both `GH_TOKEN` and `GH_ENTERPRISE_TOKEN`, with
+  your `GH_HOST` if you set one, so the box's gh works for whichever
+  host the host's gh picked. Both are decided when the box is made: a
+  box that is already running keeps the mounts it was made with, so run
+  `orca-box archive` after turning the setting on or off. Signing in
+  inside a box works too (`orca-box login`, then `gh auth login`): the
+  boxes share one home, so
   that login is shared by all of them. On Docker Desktop, use VirtioFS
   file sharing: with the older gRPC-FUSE sharing the credential file
   belongs to root in the container, and the agent cannot read it.
@@ -277,12 +291,10 @@ The host needs very little:
 | --- | --- | --- |
 | `git` | finding the worktree | the installer says so |
 | Docker, or Podman on Linux and macOS | running the boxes | the installer says so |
-| `flock` (Linux) or `lockf` (macOS) | one launch per workspace | boxes still work, but two can start at once |
 
 Nothing else is needed: the program brings its own runtime, and it does
 its own downloading. Everything else is optional and checked where it is
-used: `systemctl` (for the daily update timer on Linux),
-`update-desktop-database` and `desktop-file-validate` (for the menu entry),
+used: `update-desktop-database` and `desktop-file-validate` (for the menu entry),
 `newuidmap` and a `/etc/subuid` range (for rootless Podman). Missing ones
 are reported, never fatal.
 
@@ -304,20 +316,12 @@ sudo usermod --add-subuids $(id -u)-65536 --add-subgids $(id -g)-65536 $(id -un)
 
 ### On macOS
 
-macOS has no AppImage, no systemd and no `/proc`, so a few things work
-differently:
+macOS has no AppImage, so the app is installed differently:
 
 - **The Orca app** is a bundle. The disk image from the Orca release is
   mounted with `hdiutil` and `Orca.app` is copied to `~/Applications`
   (`ORCA_APP_DIR` to change that). The bundle *is* the application-menu
   entry, so there is no `.desktop` file to write.
-- **The daily update** is a launchd agent in
-  `~/Library/LaunchAgents/dev.orca-box.update.plist`, instead of a systemd
-  timer.
-- **The lock** uses `lockf` instead of `flock`; if neither is there,
-  orca-box falls back to a lock file of its own.
-- **The command names** are read from `ps` instead of `/proc/self/cmdline`,
-  so the links in `~/.local/bin` still work.
 
 Docker Desktop is the usual engine on macOS. Two things to know:
 
@@ -346,18 +350,15 @@ follow from that.
   Podman's machine mounts the drives differently (`/mnt/c`, not `/c`) and
   has no host user to map onto a Linux uid, so the installer refuses
   Podman and points at Docker Desktop.
-- **The commands.** Windows cannot run a program through a link without
-  extra privileges, so the commands are small `.cmd` files in
-  `%LOCALAPPDATA%\orca-box\bin` that call the program. They are meant
-  to be typed in a shell. Orca, which starts programs directly and
-  without a shell, is given the program itself with the name of the
-  command as its first argument:
+- **The command.** Windows cannot run a program through a link without
+  extra privileges, so `orca-box` is a small `.cmd` file in
+  `%LOCALAPPDATA%\orca-box\bin` that calls the program. It is meant to
+  be typed in a shell. Orca, which starts programs directly and without
+  a shell, is given the program itself:
   `"C:\Users\me\AppData\Local\orca-box\orca-box.exe" claude`.
 - **The Orca app** is an installer (`orca-windows-setup.exe`), which is
   downloaded, checked and then run: the user finishes the wizard. The
   program it installs is found in `%LOCALAPPDATA%\Programs`.
-- **The daily update** is a task in the Task Scheduler, not a systemd
-  timer or a launchd agent.
 - **Git in the box.** The files Docker Desktop shares with the virtual
   machine belong to root in the container, so git is told to trust the
   directory (`safe.directory`); without that it refuses to work in the
@@ -393,15 +394,17 @@ over the file; the file wins over the defaults.
 | `ORCA_BOX_NO_NEW_PRIVILEGES` | `1` | `0` drops `--security-opt no-new-privileges` (for engines that don't know it) |
 | `ORCA_BOX_SHM_SIZE` | `1g` | shared memory per box; the browser needs more than the 64MB the engines give (empty: the default) |
 | `ORCA_BOX_BROWSER` | `1` | `0` builds the image without the browser and Playwright |
+| `ORCA_BOX_AUTO_UPDATE` | `1` | `0` turns off the hourly background update check |
 
 ## Repository layout
 
 ```
 build.sh                builds the self-contained executable into dist/
 src/
-  main.ts               the command line: dispatch by the name invoked
+  main.ts               the command line: usage and dispatch
   lib/
     box.ts              the box: mounts, locking, creation, exec
+    command.ts          which subcommand was asked for
     config.ts           ~/.config/orca-box/config
     engine.ts           Podman or Docker
     gh.ts               the GitHub CLI's credentials on this host
@@ -413,10 +416,9 @@ src/
     hostpath.ts         where a host folder is seen inside the box
     paths.ts            where orca-box puts its files
     platform.ts         which platform are we on
-    release.ts          looking up the Orca release
+    release.ts          downloads, checksums and the Orca release
     setup.ts            the installer
     update.ts           self-update
-    invoke.ts           which command was invoked
     output.ts           say / warn / die
     which.ts            finding programs on PATH
   assets/

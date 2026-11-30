@@ -1,5 +1,5 @@
 /**
- * The installer: orca-box-setup.
+ * The installer: orca-box setup.
  *
  * Sets up Orca with orca-box: the Orca app itself, plus one container per
  * Orca workspace for Claude Code, Codex and pi.
@@ -20,7 +20,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CONFIG_FILE_DIR, setConfig, setting } from "./config.ts";
-import { TOOLS } from "./command.ts";
+import { COMMANDS } from "./command.ts";
 import { appPaths, installOrcaApp, removeApp } from "./app.ts";
 import { findWindowsOrca } from "./windowsapp.ts";
 import {
@@ -32,20 +32,17 @@ import {
   initEngine,
   nameOf,
   rememberEngine,
+  removeAllBoxes,
+  removeBox,
   spawnProgram,
 } from "./engine.ts";
 import { containerfile, chromiumWrapper } from "../assets/skill-sync.ts";
-import { hostGhCredentials, hostGhState } from "./gh.ts";
+import { ghConfigDir, hostGhToken } from "./gh.ts";
 import { configure, runningOrca, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
-import { removeAutoUpdate } from "./update.ts";
-import { paths, type Paths } from "./paths.ts";
+import { currentProgram, paths, type Paths } from "./paths.ts";
 import { die, plain, say, warn } from "./output.ts";
 import { findCommand, hasCommand, runIfPresent } from "./which.ts";
-
-/** The commands this project installs, and the function behind each. */
-export { TOOLS } from "./command.ts";
-export type { Tool } from "./command.ts";
 
 export interface SetupOptions {
   mode: "install" | "update" | "uninstall";
@@ -227,10 +224,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
     say(`Removing orca-box containers (${engineBinary()})`);
     for (const id of boxIds()) {
       plain(`    ${nameOf(id)}`);
-      spawnProgram(engineBinary(), ["rm", "-f", id], {
-        stdout: "ignore",
-        stderr: "ignore",
-      });
+      removeBox(id);
     }
     say(`Removing image ${setting("ORCA_BOX_IMAGE")}`);
     spawnProgram(engineBinary(), ["rmi", "-f", setting("ORCA_BOX_IMAGE")], {
@@ -263,20 +257,10 @@ export async function uninstall(options: SetupOptions): Promise<void> {
     );
   }
 
-  say(`Removing scripts from ${bin} and settings`);
-  if (isMac() || isWindows()) {
-    // The daily update, if it was turned on.
-    removeAutoUpdate();
-  }
-  for (const tool of [...TOOLS, "orca-box-lib.sh"]) {
-    for (const name of isWindows() ? [tool, `${tool}.cmd`] : [tool]) {
-      try {
-        unlinkSync(join(bin, name));
-      } catch {
-        // Not there.
-      }
-    }
-  }
+  say(`Removing orca-box from ${bin}, and its settings`);
+  removeLegacyCommands(bin);
+  removeLegacyTimer();
+  removeIfThere(join(bin, isWindows() ? "orca-box.cmd" : "orca-box"));
   rmSync(data, { recursive: true, force: true });
   rmSync(CONFIG_FILE_DIR, { recursive: true, force: true });
   say(
@@ -401,6 +385,7 @@ export async function setup(options: SetupOptions): Promise<void> {
     currentProgram(),
   );
   rememberEngine();
+  removeLegacyTimer();
 
   if (options.gitMode) {
     setConfig("ORCA_BOX_GIT", options.gitMode);
@@ -416,24 +401,20 @@ export async function setup(options: SetupOptions): Promise<void> {
       "Agents in the boxes can use your gh credentials (read-only; anyone in a box can read the token)",
     );
     // Say what there is to share, so an empty share is not a mystery.
-    const host = hostGhState();
-    const creds = hostGhCredentials();
-    if (creds.token) {
-      plain(`    Sharing your gh token (from ${creds.source}): it is passed in the`);
+    const hosts = join(ghConfigDir(), "hosts.yml");
+    if (hostGhToken()) {
+      plain("    Sharing the token `gh auth token` gives: it is passed in the");
       plain("    environment, and your gh settings are mounted read-only.");
-    } else if (host.hasConfig) {
-      plain(`    Sharing ${join(host.dir, "hosts.yml")}.`);
-      if (creds.reason) {
-        plain(`    ${creds.reason}, so no token is passed to the boxes.`);
-      }
+    } else if (existsSync(hosts)) {
+      plain(`    Sharing ${hosts}; \`gh auth token\` gave no token to pass on.`);
     } else {
       plain("    There are no gh credentials on this host yet: there is no");
-      plain(`    ${join(host.dir, "hosts.yml")} and no GH_TOKEN in the environment.`);
+      plain(`    ${hosts}, and \`gh auth token\` gave nothing.`);
       plain("    Run gh auth login on the host, or sign in inside a box with");
-      plain("    orca-box-login: the boxes share one home, so that login is shared too.");
+      plain("    orca-box login: the boxes share one home, so that login is shared too.");
     }
     plain("    Boxes that are already running keep the mounts they were made with;");
-    plain("    run orca-box-archive to start them again.");
+    plain("    run orca-box archive to start them again.");
   }
 
   if (options.build) {
@@ -442,7 +423,7 @@ export async function setup(options: SetupOptions): Promise<void> {
       buildImage(data, true);
       if (!options.keepBoxes) {
         say("Removing running boxes so new launches use the new image");
-        archiveAll();
+        removeAllBoxes();
       } else {
         say("Running boxes switch to the new image once they go idle");
       }
@@ -538,8 +519,8 @@ function addToUserPath(dir: string): boolean {
 }
 
 /**
- * Put the program's own files in place: the program itself, the commands
- * that start it, and the two files the box needs.
+ * Put the program's own files in place: the program itself, the
+ * orca-box command that starts it, and the two files the box needs.
  *
  * Split out of the setup so that it can be checked on its own: the tests
  * install into a folder of their own and look at what is there.
@@ -547,9 +528,9 @@ function addToUserPath(dir: string): boolean {
 export function installFiles(target: Paths, source: string): void {
   mkdirSync(target.bin, { recursive: true });
   mkdirSync(target.data, { recursive: true });
-  // One copy of the program; every command is a link to it.
   installProgramFile(source, target.program);
-  installCommands(target.bin, target.program);
+  removeLegacyCommands(target.bin);
+  installCommand(target.bin, target.program);
   writeFileSync(target.containerfile, containerfile());
   // The Containerfile copies this into the image: the browser is started
   // through it, because the box has no capabilities for Chromium's own
@@ -559,24 +540,50 @@ export function installFiles(target: Paths, source: string): void {
 }
 
 /**
- * Write the commands that start the program.
+ * Write the orca-box command.
  *
- * On Linux and macOS they are links to the program. On Windows they are
- * .cmd files, because Windows cannot start a program through a link, and
- * a .cmd file cannot be started without a shell. The .cmd is the name
- * cmd.exe and PowerShell look for, so a command started by name is
- * found.
+ * On Linux and macOS it is a link to the program. Windows cannot start a
+ * program through a link without extra privileges, so there it is a .cmd
+ * file -- the name cmd.exe and PowerShell look for -- that runs it.
  */
-export function installCommands(bin: string, program: string): void {
-  for (const tool of TOOLS) {
-    // An older version wrote the Windows commands without the .cmd
-    // extension, and cmd.exe cannot start those: they are taken away.
-    removeIfThere(join(bin, tool));
-    if (isWindows()) {
-      writeWindowsShim(join(bin, `${tool}.cmd`), program, tool);
-    } else {
-      symlinkSync(program, join(bin, tool));
-    }
+export function installCommand(bin: string, program: string): void {
+  const link = join(bin, "orca-box");
+  removeIfThere(link);
+  if (isWindows()) {
+    writeFileSync(`${link}.cmd`, `@echo off\r\n"${program}" %*\r\n`);
+    return;
+  }
+  symlinkSync(program, link);
+}
+
+/** Take away the command per subcommand older versions installed. */
+function removeLegacyCommands(bin: string): void {
+  for (const command of [...COMMANDS, "lib.sh"]) {
+    removeIfThere(join(bin, `orca-box-${command}`));
+    removeIfThere(join(bin, `orca-box-${command}.cmd`));
+  }
+}
+
+/**
+ * Take away the daily update timer older versions could set up: it ran
+ * orca-box-update, which is gone. orca-box now checks by itself.
+ */
+function removeLegacyTimer(): void {
+  if (isMac()) {
+    const plist = join(homedir(), "Library", "LaunchAgents", "dev.orca-box.update.plist");
+    if (!existsSync(plist)) return;
+    runIfPresent("launchctl", ["bootout", `gui/${process.getuid?.() ?? 0}/dev.orca-box.update`]);
+    removeIfThere(plist);
+  } else if (isWindows()) {
+    runIfPresent("schtasks", ["/delete", "/tn", "orca-box daily update", "/f"]);
+  } else {
+    const units = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user");
+    const timer = join(units, "orca-box-update.timer");
+    if (!existsSync(timer)) return;
+    runIfPresent("systemctl", ["--user", "disable", "--now", "orca-box-update.timer"]);
+    removeIfThere(timer);
+    removeIfThere(join(units, "orca-box-update.service"));
+    runIfPresent("systemctl", ["--user", "daemon-reload"]);
   }
 }
 
@@ -586,36 +593,6 @@ function removeIfThere(path: string): void {
     unlinkSync(path);
   } catch {
     // Not there.
-  }
-}
-
-/**
- * Write a command for Windows.
- *
- * Windows cannot run a program through a link without extra privileges,
- * and a .cmd file cannot be started by another program without a shell.
- * So the commands are small .cmd files that say which command they are
- * and then run the program; they are meant to be typed in a shell.
- */
-function writeWindowsShim(shim: string, program: string, tool: string): void {
-  writeFileSync(
-    shim,
-    [
-      "@echo off",
-      `set "ORCA_BOX_TOOL=${tool}"`,
-      `"${program}" %*`,
-      "",
-    ].join("\r\n"),
-  );
-}
-
-/** Remove every box. */
-function archiveAll(): void {
-  for (const id of boxIds()) {
-    spawnProgram(engineBinary(), ["rm", "-f", id], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
   }
 }
 
@@ -638,7 +615,7 @@ export function startApp(app: string): void {
     // Orca is an installed program; start the one that is installed.
     const installed = findWindowsOrca() || app;
     if (!installed) {
-      warn("Orca isn't installed yet; install it and run orca-box-configure-orca");
+      warn("Orca isn't installed yet; install it and run orca-box configure-orca");
       return;
     }
     Bun.spawnSync([installed], {
@@ -689,33 +666,14 @@ export function installProgramFile(source: string, dest: string): void {
   }
 }
 
-/**
- * The file this program is running from, if any.
- *
- * A compiled program: execPath is the executable itself. A program run
- * from source has no file to install, so it is not returned.
- */
-export function currentProgram(): string {
-  const fromArgv = process.argv[1];
-  if (fromArgv && fromArgv.endsWith(".ts")) {
-    // Running from source: there is no program to install.
-    return "";
-  }
-  // A compiled program: execPath is the executable itself.
-  const exec = process.execPath;
-  if (exec && !exec.includes("bunfs") && existsSync(exec)) return exec;
-  return "";
-}
-
 /** The installer's closing summary. */
 function printSummary(
   options: SetupOptions,
   orcaDone: boolean,
   runningFrom: string,
 ): void {
-  const { bin } = paths();
   const app = appPaths();
-  const yoloFlag = options.yolo ? " --yolo" : "";
+  const cmd = typedCommand();
 
   plain();
   say("Installed.");
@@ -723,31 +681,28 @@ function printSummary(
   plain(" 1. " + appStep(options, app.dest, runningFrom));
   plain();
   plain(" 2. Sign in once (logins are shared by every box):");
-  plain(`      ${join(bin, "orca-box-login")}`);
+  plain(`      ${cmd} login`);
   plain("    then inside: claude (/login), codex login, pi (/login), exit");
   plain();
-  plain(" 3. " + settingsStep(options, orcaDone, bin, yoloFlag));
+  plain(" 3. " + settingsStep(options, orcaDone, cmd));
   plain();
   plain(" 4. Optional, per repository in Orca: set the Archive Script to");
-  plain(`      ${archiveCommand(bin)}`);
+  plain(`      ${cmd} archive`);
   plain("    (boxes also delete themselves after 2 minutes with nothing running).");
   plain();
-  plain(" Update later with: orca-box-update  (add --agents --orca to refresh the");
-  plain(" agent image and Orca too; --enable-auto to check daily)");
+  plain(" orca-box updates itself, checking at most once an hour; run");
+  plain(` ${cmd} update --agents --orca to refresh the agent image and Orca too.`);
 }
 
 /**
- * The command that removes the boxes.
- *
- * On Windows a .cmd file cannot be started by another program without a
- * shell, so the program itself is named, with the command as its first
- * argument.
+ * The orca-box command by its full path, as it can be typed or given to
+ * Orca whether or not its folder is on the PATH. On Windows that is the
+ * program itself: another program cannot start a .cmd file without a
+ * shell.
  */
-function archiveCommand(bin: string): string {
-  if (isWindows()) {
-    return `"${paths().program}" orca-box-archive`;
-  }
-  return join(bin, "orca-box-archive");
+function typedCommand(): string {
+  const { bin, program } = paths();
+  return isWindows() ? `"${program}"` : quoteCommandPath(join(bin, "orca-box"));
 }
 
 function appStep(options: SetupOptions, dest: string, runningFrom: string): string {
@@ -757,7 +712,7 @@ function appStep(options: SetupOptions, dest: string, runningFrom: string): stri
     : isWindows()
       ? `Orca app: ${dest || "not installed yet"}.`
       : `Orca app: ${dest}, in your application menu as "Orca".`;
-  text += "\n    Orca keeps itself updated; orca-box-setup --update reinstalls the latest.";
+  text += "\n    Orca keeps itself updated; orca-box setup --update reinstalls the latest.";
   if (runningFrom && runningFrom !== dest) {
     text += `\n    Orca is running from ${runningFrom} right now. Quit it and start`;
     text += "\n    Orca from the application menu to switch to the installed copy;";
@@ -766,12 +721,7 @@ function appStep(options: SetupOptions, dest: string, runningFrom: string): stri
   return text;
 }
 
-function settingsStep(
-  options: SetupOptions,
-  orcaDone: boolean,
-  bin: string,
-  yoloFlag: string,
-): string {
+function settingsStep(options: SetupOptions, orcaDone: boolean, cmd: string): string {
   if (orcaDone) {
     let text =
       "Done: Orca's built-in Claude Code, Codex and pi agents now launch\n    through orca-box (see Settings → Agents → Command).";
@@ -782,9 +732,9 @@ function settingsStep(
     return text;
   }
   return (
-    `Start Orca, then run:  ${join(bin, "orca-box-configure-orca")}${yoloFlag}` +
+    `Start Orca, then run:  ${cmd} configure-orca${options.yolo ? " --yolo" : ""}` +
     "\n    (or set each agent's Command in Settings → Agents to" +
     "\n    orca-box claude / codex / pi)" +
-    `\n    Optional: add a custom agent '${join(bin, "orca-box")} bash' for a shell in the box.`
+    `\n    Optional: add a custom agent '${cmd} bash' for a shell in the box.`
   );
 }

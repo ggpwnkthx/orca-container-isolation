@@ -165,7 +165,7 @@ export function initEngine(force = false): EngineMode {
   const bin = engineBinary();
   if (!hasCommand(bin)) {
     die(
-      `orca-box: ${bin} not found (recorded in ${engineFile}); rerun orca-box-setup`,
+      `orca-box: ${bin} not found (recorded in ${engineFile}); rerun orca-box setup`,
     );
   }
   return mode;
@@ -452,6 +452,20 @@ export function boxIds(): string[] {
     }
   }
   return [...ids];
+}
+
+/** Remove a box (a container id or name), quietly. */
+export function removeBox(id: string): void {
+  spawnProgram(engineBinary(), ["rm", "-f", id], {
+    stdout: "ignore",
+    stderr: "ignore",
+    stdin: "ignore",
+  });
+}
+
+/** Remove every box. */
+export function removeAllBoxes(): void {
+  for (const id of boxIds()) removeBox(id);
 }
 
 /** The worktree a container was created for, if any. */
