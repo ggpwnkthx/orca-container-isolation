@@ -176,10 +176,15 @@ describe("the agent image", () => {
   test("the Containerfile is embedded and complete", async () => {
     const { containerfile } = await import("../src/assets/skill-sync.ts");
     const text = containerfile();
-    expect(text).toContain("FROM docker.io/library/node");
+    // Fedora, for the newest Podman, Compose and Node 24 on every rebuild.
+    expect(text).toContain("FROM registry.fedoraproject.org/fedora:");
+    expect(text).toContain("nodejs24");
+    expect(text).toContain("useradd --uid 1000");
     expect(text).toContain("@anthropic-ai/claude-code");
     expect(text).toContain("@openai/codex");
     expect(text).toContain("pi-coding-agent");
+    // Bun, with its install script, which puts the native binary in place.
+    expect(text).toMatch(/npm install -g @anthropic-ai\/claude-code @openai\/codex bun\b/);
   });
 
   test("Podman for nested containers is only in the image when asked for", async () => {
@@ -188,10 +193,9 @@ describe("the agent image", () => {
     expect(text).toContain("ARG ORCA_BOX_NESTED=0");
     expect(text).toContain('if [ "$ORCA_BOX_NESTED" = "1" ]');
     expect(text).toContain("podman podman-docker fuse-overlayfs");
-    // Compose v2 from Docker's signed apt repository: bookworm's 1.29
-    // cannot talk to a socket.
-    expect(text).toContain("signed-by=/etc/apt/keyrings/docker.asc");
-    expect(text).toContain("docker-compose-plugin");
+    // Podman 5 and later have no slirp4netns: pasta is the network.
+    expect(text).toContain("passt docker-compose");
+    expect(text).not.toContain("slirp4netns");
     // The box's seccomp refuses sethostname; Docker Hub for short names.
     expect(text).toContain('utsns = \"host\"');
     expect(text).toContain('unqualified-search-registries = [\"docker.io\"]');
@@ -199,18 +203,18 @@ describe("the agent image", () => {
     // Setuid helpers can't open uid_map without CAP_DAC_OVERRIDE, and
     // the box's /proc/sys is read-only.
     expect(text).toContain("chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap");
+    expect(text).toContain("setcap -r /usr/bin/newuidmap");
     expect(text).toContain("default_sysctls = []");
   });
 
   test("the GitHub CLI comes from a repository, not a tarball", async () => {
     // A tarball has to be fetched for the right architecture, which means
     // detecting the architecture and keeping a checksum per architecture.
-    // The official apt repository has one package per architecture and apt
-    // picks the right one, so there is nothing to detect.
+    // Fedora's repository has one package per architecture and dnf picks
+    // the right one, so there is nothing to detect.
     const { containerfile } = await import("../src/assets/skill-sync.ts");
     const text = containerfile();
-    expect(text).toContain("cli.github.com/packages");
-    expect(text).toContain("signed-by=");
+    expect(text).toContain("git gh ripgrep");
     expect(text).not.toMatch(/linux_(amd64|arm64)/);
     expect(text).not.toMatch(/uname -m/);
   });
@@ -218,12 +222,19 @@ describe("the agent image", () => {
   test("the image has a browser, and Playwright to drive it", async () => {
     const { containerfile } = await import("../src/assets/skill-sync.ts");
     const text = containerfile();
-    // The browser comes from Debian, so the shared libraries it needs
-    // come with it.
+    // One Chromium, Playwright's; its shared libraries come from Fedora.
     expect(text).toContain("chromium");
-    expect(text).toContain("fonts-");
+    expect(text).toContain("nspr nss");
+    expect(text).not.toMatch(/dnf -y install[^\n]*\\\n\s+chromium/);
+    // Node's Playwright is pinned to Python's, so one browser build serves
+    // both, and Python's driver runs on the image's Node.
+    expect(text).toContain('npm install -g --ignore-scripts "playwright@$version"');
+    expect(text).toContain('ln -sf /usr/bin/node "$driver/node"');
+    expect(text).toContain("-fonts");
     // Playwright, for the skills that drive a browser.
     expect(text).toContain("playwright");
+    // npm's own CLI: pip's playwright command replaces npm's on the PATH.
+    expect(text).toContain('node "$root/playwright/cli.js" install chromium');
     // The agents look for the browsers in the home folder, which is a
     // volume: a browser an agent installs there survives the box.
     expect(text).toContain("PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright");
@@ -245,6 +256,8 @@ describe("the agent image", () => {
     expect(script).toContain("--user-data-dir");
     // Without a display, the browser takes screenshots.
     expect(script).toContain("--headless=new");
+    // Playwright's Chromium: the image has one browser, not two.
+    expect(script).toContain("/usr/local/lib/chromium/chrome");
   });
 
   test("the skill-sync script lists the skill folders", async () => {
@@ -522,6 +535,8 @@ describe("running a box", () => {
     // Podman 4.3 leaves exec sessions' conmons behind when a container is
     // removed under them: the idle check ends those orphans.
     expect(log).toContain('[ ! -d "$ORCA_BOX_CONTAINERS/overlay-containers/$cid" ]');
+    // Podman's network helpers don't keep a box awake.
+    expect(log).toContain("pasta|pasta.avx2|aardvark-dns");
   });
 
   test("ORCA_BOX_NESTED=0 turns nested containers off", () => {

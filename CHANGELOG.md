@@ -7,6 +7,37 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Bun (and bunx) in the agent image, from Bun's own npm package, so the
+  newest release comes with every rebuild.
+
+### Changed
+- The agent image is built on Fedora 45 instead of the Debian bookworm
+  `node` image. Fedora carries the newest Podman and takes new versions
+  as updates, so the containers in a box now run Podman 6 (was 4.3) with
+  crun 1.31 and pasta networking, and every rebuild picks up the newest
+  Podman, Compose, Node 24, Chromium and GitHub CLI. Rebuild with
+  `orca-box update --agents` to get it.
+- `docker compose` works in the box, as well as `docker-compose`.
+  Compose comes from Fedora rather than Docker's apt repository.
+- The box's idle check ignores Podman 6's network helpers (pasta,
+  aardvark-dns), so they don't keep a box awake.
+
+- The agent image is about 2 GB smaller (4.9 GB to 2.9 GB, with the
+  browser and nested containers). It has one Chromium instead of
+  three: the `chromium` command uses Playwright's build, not Fedora's
+  package (which also brought GPU drivers and LLVM), and Node's
+  Playwright is pinned to the version on PyPI, so Node and Python share
+  one browser build. Python Playwright's driver runs on the image's
+  Node instead of its own copy, yarn comes from npm instead of Fedora's
+  74 MB package, and npm's cache is cleared.
+
+### Fixed
+- Node Playwright has its own browser in the image again. pip's
+  `playwright` command replaced npm's on the PATH, so only the Python
+  package's browser was installed, and Node Playwright couldn't launch
+  whenever the two versions differed.
+
 ## [1.8.8]
 
 ### Added

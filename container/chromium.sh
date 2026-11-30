@@ -14,7 +14,7 @@
 # CHROME_PATH, PUPPETEER_EXECUTABLE_PATH) point at it too.
 set -eu
 
-if [ ! -x /usr/bin/chromium ]; then
+if [ ! -x /usr/local/lib/chromium/chrome ]; then
   echo "chromium: this image was built without a browser" >&2
   exit 127
 fi
@@ -47,7 +47,7 @@ if [ "$headless" -eq 0 ] && [ -z "${DISPLAY:-}" ]; then
   set -- --headless=new "$@"
 fi
 
-/usr/bin/chromium "$@" &
+/usr/local/lib/chromium/chrome "$@" &
 child=$!
 status=0
 wait "$child" || status=$?

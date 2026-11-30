@@ -225,6 +225,15 @@ Each Orca workspace gets its own container, built from
 
 It cannot see the rest of your home directory, `~/.ssh`, or other repos.
 
+### The image
+
+The agent image is built on Fedora (`registry.fedoraproject.org/fedora:45`),
+not on the Debian-based `node` image: Fedora is where Podman's maintainers
+ship it first, and a stable Fedora takes new versions as updates, so each
+rebuild (`orca-box update --agents`) brings the newest Podman, Compose,
+Node 24, Chromium and GitHub CLI. The `node` user (UID 1000, home
+`/home/node`) is the same as before.
+
 ### The browser in the image
 
 The image has a browser in it, because some skills look at the page they
@@ -232,10 +241,13 @@ are working on: they screenshot it, or drive it with a headless browser
 (the impeccable skill's `shot`, the webapp-testing and browser-automation
 skills).
 
-- **Chromium**, from Debian, so the shared libraries it needs come with
-  it. A browser dropped into an image by hand is missing half of itself
-  (`libnspr4.so` and the rest), and cannot start.
-- **Playwright**, in Node and in Python, with the browser it drives. The
+- **Chromium**, Playwright's build, and only that one: the `chromium`
+  command and Playwright use the same browser. The shared libraries it
+  needs come from Fedora; a browser dropped into an image without them
+  is missing half of itself (`libnspr4.so` and the rest), and cannot
+  start.
+- **Playwright**, in Node and in Python, at the same version, so both
+  drive the same browser and the image holds one copy of it. The
   agents look for the browsers in `~/.cache/ms-playwright`, in the home
   folder, so a browser an agent installs survives the box; the ones the
   image brought along are linked in there when the box starts.
@@ -286,9 +298,9 @@ Each box keeps its images in
 `~/.local/share/orca-box-containers/<box>` in the home volume, so they
 survive the box; boxes never share Podman's state. The containers in a
 box have no cgroups of their own, so resource limits on them (`--memory`,
-compose's `deploy.resources`) are not applied. Use `docker-compose`
-rather than `docker compose`: the image's Podman is too old for the
-latter. A box is not idle while a container runs in it. The containers in a box
+compose's `deploy.resources`) are not applied. `docker compose` and
+`docker-compose` both work (in images built before 1.9.0, with Podman
+4.3, only `docker-compose` does). A box is not idle while a container runs in it. The containers in a box
 share its hostname: the box's seccomp profile does not let them set
 their own. Short image names (`nginx`, `redis`) are looked up on Docker
 Hub.

@@ -701,7 +701,8 @@ busy() {
   find "$launches" -mindepth 1 -mmin +1 -delete 2>/dev/null
   compgen -G "$launches/*" >/dev/null && return 0
   # Nothing runs but this script, and Podman's own service, pause
-  # process and network helper. A container started in the box (its
+  # process and network helpers (pasta and aardvark-dns; slirp4netns in
+  # images made before Podman 5). A container started in the box (its
   # conmon) counts -- unless the container is gone: Podman 4.3 leaves the
   # conmons of exec sessions behind when a container is removed while
   # they run (testcontainers does that), and those orphans are ended.
@@ -717,7 +718,7 @@ busy() {
         kill "\${p#/proc/}" 2>/dev/null; continue
       fi
     fi
-    case "$comm" in podman|"podman pause"|catatonit|slirp4netns|"") ;; *) return 0 ;; esac
+    case "$comm" in podman|"podman pause"|catatonit|slirp4netns|pasta|pasta.avx2|aardvark-dns|"") ;; *) return 0 ;; esac
   done
   return 1
 }

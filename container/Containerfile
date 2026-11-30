@@ -1,57 +1,60 @@
 # Image shared by every per-worktree agent container.
 # Built by orca-box as localhost/orca-agents:latest (orca-box setup --update to refresh).
-FROM docker.io/library/node:24-bookworm
+#
+# Fedora, not Debian: Podman's own maintainers ship it in Fedora first,
+# and a stable Fedora takes new versions as updates. So every rebuild
+# gets the newest Podman, crun, Compose, Node 24, Chromium and GitHub
+# CLI, all from signed packages. dnf picks the build for the machine's
+# architecture, so the same Containerfile works on amd64 and arm64 with
+# nothing to detect and no per-architecture checksums to keep up to date.
+FROM registry.fedoraproject.org/fedora:45
 
 # The agent image needs: git, ripgrep, fd, jq, python, a compiler for
-# native npm packages, and the GitHub CLI.
-#
-# The GitHub CLI comes from the official repository the GitHub CLI
-# maintainers publish, not from a tarball. That matters for portability:
-# apt picks the package matching the machine's architecture, so the same
-# Containerfile works on amd64 and arm64 with nothing to detect and no
-# per-architecture checksums to keep up to date. The keyring below is the
-# trust anchor -- its checksum is the one GitHub publishes at
-# https://cli.github.com/packages -- and apt checks the repository's
-# signature against it.
-#
-# Debian calls find-in-files "fdfind"; the agents ask for "fd", so that is
-# linked too.
+# native npm packages, Node 24 with npm and yarn, and the GitHub CLI,
+# plus the everyday tools the node image used to bring along.
 RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-      git ripgrep fd-find jq python3 python3-venv build-essential ca-certificates curl less; \
-    mkdir -p /etc/apt/keyrings; \
-    curl -fsSL -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-      https://cli.github.com/packages/githubcli-archive-keyring.gpg; \
-    echo "6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b  /etc/apt/keyrings/githubcli-archive-keyring.gpg" | sha256sum -c -; \
-    echo "deb [signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-      > /etc/apt/sources.list.d/github-cli.list; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends gh; \
-    rm -rf /var/lib/apt/lists/*; \
-    ln -sf /usr/bin/fdfind /usr/local/bin/fd
+    dnf -y install --setopt=install_weak_deps=False \
+      nodejs24 nodejs24-bin nodejs24-npm nodejs24-npm-bin \
+      git gh ripgrep fd-find jq python3 python3-pip gcc gcc-c++ make \
+      ca-certificates curl wget2-wget less which procps-ng findutils \
+      diffutils patch file tar gzip bzip2 xz zip unzip openssh-clients \
+      hostname; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf /var/cache/libdnf5; \
+    node --version; npm --version; fd --version
+
+# The node user, as the node image had it: UID 1000, home /home/node.
+# orca-box maps your host user onto it.
+RUN useradd --uid 1000 --user-group --create-home --shell /bin/bash node
 
 # Claude Code, Codex and pi, installed system-wide so the shared $HOME volume
 # doesn't hide them. Rebuild the image to update (auto-updaters can't write here).
-RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent \
- && npm install -g @anthropic-ai/claude-code @openai/codex \
- && npm cache clean --force
+# yarn comes from npm too: Fedora's yarnpkg is the same yarn at 74 MB.
+# So does Bun, which Fedora doesn't package: Bun's own npm package picks
+# the build for the machine's architecture, and its install script puts
+# that native binary in place of the package's stub (bunx is the same
+# file).
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent yarn \
+ && npm install -g @anthropic-ai/claude-code @openai/codex bun \
+ && bun --version \
+ && npm cache clean --force \
+ && rm -rf /root/.npm
 
 # The browser.
 #
 # Some skills look at the page they are working on: they screenshot it,
 # or drive it with a headless browser. So the image has a browser in it.
 #
-# Chromium comes from Debian, so apt picks the package for the machine's
-# architecture and brings the shared libraries with it -- libnspr4 and
-# the rest. Those libraries are why a browser that was put into an image
-# by hand cannot start: it is there, but half of it is not.
+# There is one Chromium, Playwright's, and the chromium command below
+# is that one too. Fedora's own chromium package would be a second copy,
+# and it brings Mesa's GPU drivers and LLVM, which a browser with no
+# display has no use for: together about 700 MB.
 #
-# The libraries the Playwright build of Chromium needs are listed here
-# as well, because it is not the Debian package: same browser, built by
-# somebody else. Playwright's own "install --with-deps" is not used: it
-# only knows the distributions it has been told about, and this image is
-# a base image that moves.
+# Playwright's Chromium needs shared libraries -- nspr, nss and the
+# rest -- which are installed here from Fedora. Without them the
+# browser is there, but half of it is not, and it cannot start.
+# Playwright's own "install --with-deps" is not used: it only knows the
+# distributions it has been told about, and Fedora is not one of them.
 #
 # The fonts are here for the same reason: a page with no font in it is a
 # page of boxes, and a screenshot of that tells nobody anything. The
@@ -77,17 +80,51 @@ ENV PATH=/home/node/.local/bin:$PATH
 
 RUN set -eux; \
     if [ "$ORCA_BOX_BROWSER" = "1" ]; then \
-      apt-get update; \
-      apt-get install -y --no-install-recommends \
-        chromium \
-        libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 \
-        libcups2 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 \
-        libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 \
-        libxfixes3 libxkbcommon0 libxrandr2 \
-        fonts-dejavu-core fonts-liberation fonts-noto-core \
-        fonts-noto-color-emoji fonts-unifont fonts-wqy-zenhei \
-        python3-pip; \
-      rm -rf /var/lib/apt/lists/*; \
+      dnf -y install --setopt=install_weak_deps=False \
+        alsa-lib atk at-spi2-atk at-spi2-core cairo cups-libs dbus-libs \
+        libdrm mesa-libgbm glib2 nspr nss pango libX11 libxcb libXcomposite \
+        libXdamage libXext libXfixes libxkbcommon libXrandr \
+        dejavu-sans-fonts liberation-fonts google-noto-sans-fonts \
+        google-noto-serif-fonts google-noto-color-emoji-fonts \
+        unifont-fonts wqy-zenhei-fonts; \
+      dnf clean all; \
+      rm -rf /var/cache/dnf /var/cache/libdnf5; \
+    fi
+
+# Playwright, and the browser it drives.
+#
+# Both the Node and the Python package are installed, because the skills
+# that drive a browser come in both kinds. PyPI gets new versions after
+# npm does, so Python's comes first, and Node's is pinned to the same
+# version: both then want the same browser build, and only one copy of
+# it (700 MB) is downloaded. Each package's browsers are installed by
+# that package's own CLI -- pip's "playwright" command replaces npm's in
+# /usr/local/bin, as before -- and the second install finds the build
+# already there.
+#
+# The Python package carries a Node of its own to run its driver; it
+# runs on the image's Node instead, which is 144 MB smaller.
+#
+# /usr/local/lib/chromium/chrome is the full Chromium Playwright brought,
+# for the chromium command.
+RUN set -eux; \
+    if [ "$ORCA_BOX_BROWSER" = "1" ]; then \
+      pip3 install --break-system-packages --no-cache-dir playwright; \
+      version="$(python3 -c 'import importlib.metadata as m; print(m.version("playwright"))')"; \
+      mv /usr/local/bin/playwright /tmp/playwright-python; \
+      npm install -g --ignore-scripts "playwright@$version" \
+        || npm install -g --ignore-scripts "playwright@~${version%.*}.0"; \
+      mv -f /tmp/playwright-python /usr/local/bin/playwright; \
+      root="$(npm root -g)"; \
+      driver="$(python3 -c 'import os, playwright; print(os.path.dirname(playwright.__file__))')/driver"; \
+      ln -sf /usr/bin/node "$driver/node"; \
+      python3 -m playwright install chromium; \
+      node "$root/playwright/cli.js" install chromium; \
+      chrome="$(ls -d /opt/ms-playwright/chromium-[0-9]*/chrome-linux*/chrome | sort -V | tail -n 1)"; \
+      mkdir -p /usr/local/lib/chromium; \
+      ln -sf "$chrome" /usr/local/lib/chromium/chrome; \
+      npm cache clean --force; \
+      rm -rf /root/.cache /root/.npm; \
     fi
 
 # Chromium, wrapped.
@@ -98,24 +135,6 @@ RUN set -eux; \
 COPY chromium.sh /usr/local/bin/chromium
 RUN chmod 755 /usr/local/bin/chromium
 
-# Playwright, and the browser it drives.
-#
-# Both the Node and the Python package are installed, because the skills
-# that drive a browser come in both kinds. The Python one is pinned to
-# the version of the Node one, so both want the same browser build and
-# only one copy of it is downloaded.
-RUN set -eux; \
-    if [ "$ORCA_BOX_BROWSER" = "1" ]; then \
-      npm install -g --ignore-scripts playwright; \
-      root="$(npm root -g)"; \
-      version="$(node -p "require('$root/playwright/package.json').version")"; \
-      pip3 install --break-system-packages "playwright==$version" \
-        || pip3 install --break-system-packages playwright; \
-      playwright install chromium; \
-      python3 -m playwright install chromium; \
-      rm -rf /var/lib/apt/lists/* /root/.cache; \
-    fi
-
 # The Playwright browsers are found in the home folder, which is a
 # volume: a browser an agent installs there survives the box being
 # thrown away and made again. The browsers the image brought along are
@@ -123,16 +142,19 @@ RUN set -eux; \
 ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 
 # Containers inside the box (ORCA_BOX_NESTED=1): a rootless Podman of
-# the box's own, with the docker command and docker-compose talking to it.
+# the box's own, with the docker command, docker compose and
+# docker-compose talking to it. Fedora carries the newest Podman and
+# Compose; pasta (from passt) is the inner containers' network.
 #
 # The node user gets the usual range of subordinate ids, which fits
 # inside the user namespace the host's rootless Podman gives the box.
 #
-# newuidmap and newgidmap lose their setuid bit. Run as root in the box,
-# they cannot open the target's uid_map: it belongs to the box's user,
-# and the box has no CAP_DAC_OVERRIDE. Run as the box's user, they open
-# it as its owner, and write it with the CAP_SETUID and CAP_SETGID the
-# box hands its processes.
+# newuidmap and newgidmap lose their setuid bit and any file
+# capabilities. Run as root in the box, they cannot open the target's
+# uid_map: it belongs to the box's user, and the box has no
+# CAP_DAC_OVERRIDE. Run as the box's user, they open it as its owner,
+# and write it with the CAP_SETUID and CAP_SETGID the box hands its
+# processes.
 #
 # The box has no cgroups of its own to manage, no journald, and a
 # read-only /proc/sys, so the inner containers go without cgroups,
@@ -140,34 +162,28 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 # namespace: the box's seccomp profile refuses sethostname.
 #
 # Short image names (nginx, redis) resolve on Docker Hub, as they do
-# for Docker.
-#
-# Docker Compose v2 comes from Docker's own apt repository, the way the
-# GitHub CLI does above: apt picks the package for the architecture, and
-# checks it against the keyring, whose checksum is pinned here (its
-# fingerprint is the one Docker publishes, 9DC8 5822 9FC7 DD38 854A E2D8
-# 8D81 803C 0EBF CD88). Debian's own docker-compose (1.29) cannot talk to
-# a socket with the Python libraries bookworm ships.
+# for Docker, and only there: with Fedora's own registries listed too,
+# Podman would ask which one to use, and nobody is there to answer.
 ARG ORCA_BOX_NESTED=0
 RUN set -eux; \
     if [ "$ORCA_BOX_NESTED" = "1" ]; then \
-      curl -fsSL -o /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg; \
-      echo "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570  /etc/apt/keyrings/docker.asc" | sha256sum -c -; \
-      echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
-        > /etc/apt/sources.list.d/docker.list; \
-      apt-get update; \
-      apt-get install -y --no-install-recommends \
-        podman podman-docker fuse-overlayfs uidmap slirp4netns docker-compose-plugin; \
-      rm -rf /var/lib/apt/lists/*; \
-      ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose; \
+      dnf -y install --setopt=install_weak_deps=False \
+        podman podman-docker fuse-overlayfs shadow-utils passt docker-compose libcap; \
+      dnf clean all; \
+      rm -rf /var/cache/dnf /var/cache/libdnf5; \
+      command -v docker-compose \
+        || ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose; \
       printf 'node:1:999\nnode:1001:64535\n' > /etc/subuid; \
       cp /etc/subuid /etc/subgid; \
       chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap; \
+      setcap -r /usr/bin/newuidmap 2>/dev/null || true; \
+      setcap -r /usr/bin/newgidmap 2>/dev/null || true; \
       printf '[containers]\ncgroups = "disabled"\ndefault_sysctls = []\nlog_driver = "k8s-file"\nutsns = "host"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
         > /etc/containers/containers.conf; \
       printf 'unqualified-search-registries = ["docker.io"]\n' \
         > /etc/containers/registries.conf.d/docker-hub.conf; \
       touch /etc/containers/nodocker; \
+      podman --version; docker-compose version; \
     fi
 
 # Which orca-box built this image. It is here, at the end, so that a new
@@ -177,6 +193,5 @@ ENV ORCA_BOX_IMAGE_VERSION=$ORCA_BOX_VERSION
 
 ENV DISABLE_AUTOUPDATER=1
 
-# The node image's "node" user is UID 1000; orca-box maps your host user onto it.
 USER node
 WORKDIR /home/node
