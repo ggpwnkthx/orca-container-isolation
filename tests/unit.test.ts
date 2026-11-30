@@ -187,7 +187,14 @@ describe("the agent image", () => {
     const text = containerfile();
     expect(text).toContain("ARG ORCA_BOX_NESTED=0");
     expect(text).toContain('if [ "$ORCA_BOX_NESTED" = "1" ]');
-    expect(text).toContain("podman podman-docker docker-compose");
+    expect(text).toContain("podman podman-docker fuse-overlayfs");
+    // Compose v2 from Docker's signed apt repository: bookworm's 1.29
+    // cannot talk to a socket.
+    expect(text).toContain("signed-by=/etc/apt/keyrings/docker.asc");
+    expect(text).toContain("docker-compose-plugin");
+    // The box's seccomp refuses sethostname; Docker Hub for short names.
+    expect(text).toContain('utsns = \"host\"');
+    expect(text).toContain('unqualified-search-registries = [\"docker.io\"]');
     expect(text).toContain("node:1:999");
     // Setuid helpers can't open uid_map without CAP_DAC_OVERRIDE, and
     // the box's /proc/sys is read-only.
@@ -467,7 +474,8 @@ describe("running a box", () => {
     // newuidmap is setuid: it needs these two in the bounding set, and
     // no-new-privileges would stop it.
     expect(log).toContain("--cap-drop=all");
-    expect(log).toContain("--cap-add=SETUID,SETGID");
+    // ...and SYS_CHROOT, which image builds need and Docker grants anyway.
+    expect(log).toContain("--cap-add=SETUID,SETGID,SYS_CHROOT");
     expect(log).not.toContain("no-new-privileges");
     expect(log).toContain("--security-opt label=disable");
     // A fresh procfs for the inner containers needs an unmasked /proc.
@@ -477,6 +485,8 @@ describe("running a box", () => {
     expect(log).toContain("-e DOCKER_HOST=unix:///tmp/run-1000/podman/podman.sock");
     expect(log).toMatch(/ORCA_BOX_CONTAINERS=\/home\/node\/\.local\/share\/orca-box-containers\/orca-repo-[0-9a-f]{8}/);
     expect(log).toContain("podman system service");
+    // Rootless Podman reads rootless_storage_path, not graphroot.
+    expect(log).toContain("rootless_storage_path");
   });
 
   test("ORCA_BOX_NESTED=0 turns nested containers off", () => {

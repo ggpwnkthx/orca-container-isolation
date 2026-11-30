@@ -253,7 +253,9 @@ function nestedWanted(image: string): boolean {
  * Rootless Podman maps the box's user onto a range of subordinate ids
  * with newuidmap and newgidmap, which need CAP_SETUID and CAP_SETGID:
  * the box keeps those two (Podman hands them to the box's processes) and
- * goes without no-new-privileges. The inner runtime mounts a procfs of
+ * goes without no-new-privileges. It keeps CAP_SYS_CHROOT as well, which
+ * Docker gives every container: image builds chroot, and the box's
+ * seccomp profile only allows that with the capability. The inner runtime mounts a procfs of
  * its own, which the kernel refuses while paths in the box's /proc are
  * masked or read-only, so they are unmasked; in the box's user namespace
  * they give nothing a box without them lacks.
@@ -270,7 +272,7 @@ function nestedWanted(image: string): boolean {
  */
 export function nestedArgs(name: string): string[] {
   const args = [
-    "--cap-add=SETUID,SETGID",
+    "--cap-add=SETUID,SETGID,SYS_CHROOT",
     "--security-opt",
     "label=disable",
     "--security-opt",
@@ -628,8 +630,10 @@ done
 # Nested containers: this box's own Podman, with its images in a folder
 # of the box's own in the home folder, and a Docker-compatible socket.
 if [ -n "$ORCA_BOX_CONTAINERS" ] && command -v podman >/dev/null; then
-  mkdir -p -m 700 "$XDG_RUNTIME_DIR" && mkdir -p "$ORCA_BOX_CONTAINERS"
-  printf '[storage]\ndriver = "overlay"\ngraphroot = "%s"\nrunroot = "%s/containers"\n' \
+  mkdir -p -m 700 "$XDG_RUNTIME_DIR" && mkdir -p "$XDG_RUNTIME_DIR/podman" "$ORCA_BOX_CONTAINERS"
+  # Rootless Podman takes its storage from rootless_storage_path, not
+  # graphroot, in a file that isn't the user's own.
+  printf '[storage]\ndriver = "overlay"\nrootless_storage_path = "%s"\nrunroot = "%s/containers"\n' \
     "$ORCA_BOX_CONTAINERS" "$XDG_RUNTIME_DIR" > "$CONTAINERS_STORAGE_CONF"
   podman system service --time=0 "$DOCKER_HOST" >/dev/null 2>&1 &
 fi
@@ -642,13 +646,14 @@ while :; do
   # Link in skills installed on the host since the box started: $1 is the
   # script, $2 the host home folder it reads them from.
   [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
-  # Idle: nothing runs but this script, and Podman's own service and
-  # pause process. A container started in the box (its conmon) counts.
+  # Idle: nothing runs but this script, and Podman's own service, pause
+  # process and network helper. A container started in the box (its
+  # conmon) counts.
   busy=0
   for p in /proc/[0-9]*; do
     [ "\${p#/proc/}" = 1 ] && continue
     comm=""; read -r comm < "$p/comm" 2>/dev/null
-    case "$comm" in podman|catatonit|"") ;; *) busy=1; break ;; esac
+    case "$comm" in podman|"podman pause"|catatonit|slirp4netns|"") ;; *) busy=1; break ;; esac
   done
   if [ "$busy" = 0 ]; then idle=$((idle + 1)); else idle=0; fi
   [ "$idle" -ge "$limit" ] && exit 0

@@ -265,7 +265,8 @@ the user namespace the host's Podman made for the box, so they never
 own anything outside your own range of subordinate ids. To let it map
 users, the box's processes keep `CAP_SETUID` and `CAP_SETGID` (for
 `newuidmap` and `newgidmap`; an agent can use them to switch to any user
-inside the box), and the box goes without `no-new-privileges`. Its
+inside the box) and `CAP_SYS_CHROOT` (for image builds; Docker gives it
+to every container), and the box goes without `no-new-privileges`. Its
 SELinux labels are off, and the masked and read-only paths in its
 `/proc` are unmasked, because the inner runtime cannot mount a `/proc`
 of its own otherwise; it gets `/dev/fuse` and `/dev/net/tun` when the
@@ -285,7 +286,10 @@ survive the box; boxes never share Podman's state. The containers in a
 box have no cgroups of their own, so resource limits on them (`--memory`,
 compose's `deploy.resources`) are not applied. Use `docker-compose`
 rather than `docker compose`: the image's Podman is too old for the
-latter. A box is not idle while a container runs in it.
+latter. A box is not idle while a container runs in it. The containers in a box
+share its hostname: the box's seccomp profile does not let them set
+their own. Short image names (`nginx`, `redis`) are looked up on Docker
+Hub.
 
 ### What survives, and what does not
 A box is thrown away when nothing has been running in it for a couple of

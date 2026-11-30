@@ -136,19 +136,37 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
 #
 # The box has no cgroups of its own to manage, no journald, and a
 # read-only /proc/sys, so the inner containers go without cgroups,
-# journald and Podman's default sysctls.
+# journald and Podman's default sysctls. They share the box's UTS
+# namespace: the box's seccomp profile refuses sethostname.
+#
+# Short image names (nginx, redis) resolve on Docker Hub, as they do
+# for Docker.
+#
+# Docker Compose v2 comes from Docker's own apt repository, the way the
+# GitHub CLI does above: apt picks the package for the architecture, and
+# checks it against the keyring, whose checksum is pinned here (its
+# fingerprint is the one Docker publishes, 9DC8 5822 9FC7 DD38 854A E2D8
+# 8D81 803C 0EBF CD88). Debian's own docker-compose (1.29) cannot talk to
+# a socket with the Python libraries bookworm ships.
 ARG ORCA_BOX_NESTED=0
 RUN set -eux; \
     if [ "$ORCA_BOX_NESTED" = "1" ]; then \
+      curl -fsSL -o /etc/apt/keyrings/docker.asc https://download.docker.com/linux/debian/gpg; \
+      echo "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570  /etc/apt/keyrings/docker.asc" | sha256sum -c -; \
+      echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
+        > /etc/apt/sources.list.d/docker.list; \
       apt-get update; \
       apt-get install -y --no-install-recommends \
-        podman podman-docker docker-compose fuse-overlayfs uidmap slirp4netns; \
+        podman podman-docker fuse-overlayfs uidmap slirp4netns docker-compose-plugin; \
       rm -rf /var/lib/apt/lists/*; \
+      ln -sf /usr/libexec/docker/cli-plugins/docker-compose /usr/local/bin/docker-compose; \
       printf 'node:1:999\nnode:1001:64535\n' > /etc/subuid; \
       cp /etc/subuid /etc/subgid; \
       chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap; \
-      printf '[containers]\ncgroups = "disabled"\ndefault_sysctls = []\nlog_driver = "k8s-file"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
+      printf '[containers]\ncgroups = "disabled"\ndefault_sysctls = []\nlog_driver = "k8s-file"\nutsns = "host"\n\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' \
         > /etc/containers/containers.conf; \
+      printf 'unqualified-search-registries = ["docker.io"]\n' \
+        > /etc/containers/registries.conf.d/docker-hub.conf; \
       touch /etc/containers/nodocker; \
     fi
 

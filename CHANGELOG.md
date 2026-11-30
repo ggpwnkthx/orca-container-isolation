@@ -7,6 +7,24 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Nested containers, tried for real in a 1.8.2 box, needed more:
+  - the inner containers share the box's UTS namespace, because the
+    box's seccomp profile refuses `sethostname`;
+  - a nested box keeps `CAP_SYS_CHROOT`, without which seccomp refuses
+    the `chroot` image builds need;
+  - the box's storage is set with `rootless_storage_path`, which rootless
+    Podman reads, instead of `graphroot`, which it ignored, so the images
+    went to the default folder;
+  - the folder for the Docker-compatible socket is made, so the service
+    starts;
+  - short image names resolve on Docker Hub;
+  - `docker-compose` is Compose v2, from Docker's signed apt repository:
+    bookworm's 1.29 failed against the socket;
+  - Podman's pause process and network helper no longer keep a box from
+    going idle.
+  Rebuild the image (`orca-box update --agents`).
+
 ## [1.8.2]
 
 ### Fixed
