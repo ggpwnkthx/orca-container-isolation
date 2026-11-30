@@ -19,6 +19,9 @@
  *   FAKE_IMAGE_NESTED  whether the image was built with Podman in it (0/1)
  *   FAKE_EXEC_FAILURE  "stale" for an OCI runtime that stopped the box,
  *                      or "permission" for an unrelated engine failure
+ *   FAKE_CLOSING    the existing box's watchdog is closing it when the
+ *                   launch arrives: "stay" if it then sees the launch and
+ *                   stays, "end" if it ends the box
  */
 
 import { appendFileSync, readFileSync } from "node:fs";
@@ -51,6 +54,25 @@ const args = process.argv.slice(2);
 const existing = process.env.FAKE_EXISTING ?? "1";
 const git = process.env.FAKE_GIT ?? "ro";
 const gh = process.env.FAKE_GH ?? "0";
+const closing = process.env.FAKE_CLOSING ?? "";
+
+/** How many launches have asked the box whether it is closing. */
+function claims(): number {
+  try {
+    return readFileSync(log, "utf8").split("\n").filter((l) => /^PODMAN exec \S+ bash -c d=/.test(l)).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Whether a box has been made. */
+function made(): boolean {
+  try {
+    return readFileSync(log, "utf8").includes("\nPODMAN run -d ");
+  } catch {
+    return false;
+  }
+}
 
 // image inspect -f FORMAT IMAGE: the image's labels.
 if (args[0] === "image" && args[1] === "inspect") {
@@ -87,7 +109,9 @@ switch (args[0]) {
     if (format.includes("orca.worktree")) {
       console.log("/tmp");
     } else if (format.includes("State.Running")) {
-      if (existing === "1") console.log(`true 2 ${git}`);
+      // A box its watchdog ended is no longer running.
+      const ended = closing === "end" && claims() > 0 && !made();
+      if (existing === "1") console.log(`${ended ? "false" : "true"} 2 ${git}`);
     } else if (format.includes("orca.gh")) {
       console.log(gh);
     } else if (format.includes("orca.nested")) {
@@ -108,6 +132,16 @@ switch (args[0]) {
       case "permission":
         console.error("Error: permission denied");
         process.exit(125);
+    }
+    if (args[2] === "bash" && (args[4] ?? "").startsWith("d=") && !made()) {
+      if (closing === "end" || (closing === "stay" && claims() === 1)) {
+        console.log("closing");
+        process.exit(0);
+      }
+    }
+    if (args[2] === "bash" && (args[4] ?? "").startsWith("d=")) {
+      console.log("ok");
+      process.exit(0);
     }
     break;
   }

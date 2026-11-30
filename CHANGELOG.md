@@ -7,6 +7,17 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- An agent no longer exits without a word now and then when it is
+  launched into a box that has sat idle for nearly
+  `ORCA_BOX_IDLE_SECONDS`. The box's idle check could end the box in the
+  moment between the launch finding it running and the agent starting in
+  it, which killed the agent. A launch now tells the box it is coming, and
+  the idle check says it is closing and looks once more before it ends the
+  box: either it sees the launch and stays, or the launch waits for it to
+  go and makes a new one. Boxes made by an older version keep the old
+  check until they go idle.
+
 ## [1.8.5]
 
 ### Fixed

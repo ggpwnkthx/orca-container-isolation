@@ -445,6 +445,38 @@ describe("running a box", () => {
     expect(code).toBe(125);
   });
 
+  test("a launch tells the box it is coming, and the agent clears that as it starts", () => {
+    const { log } = run(["claude"]);
+    expect(log).toMatch(/^PODMAN exec \S+ bash -c d=\/tmp\/\.orca-box;[\s\S]*? _ \d+-[0-9a-f]{8}$/m);
+    expect(log).toMatch(/exec -i .* bash -c rm -f "\/tmp\/\.orca-box\/launches\/\$0"; exec "\$@" \d+-[0-9a-f]{8} claude$/m);
+  });
+
+  test("a box closing as the launch arrives is kept when its watchdog sees the launch", () => {
+    const result = run(["claude"], { FAKE_CLOSING: "stay" });
+    expect(result.log).not.toContain("PODMAN rm -f");
+    expect(result.log).not.toContain("PODMAN run -d");
+    expect(engineLog(result)).toContain("PODMAN exec -i");
+    expect(result.code).toBe(0);
+  });
+
+  test("a box closing as the launch arrives is replaced when its watchdog ends it", () => {
+    const result = run(["claude"], { FAKE_CLOSING: "end" });
+    const actions = result.log
+      .split("\n")
+      .filter((line) => /^PODMAN (rm -f|run -d|exec -i) /.test(line))
+      .map((line) => line.split(" ")[1]);
+    expect(actions).toEqual(["rm", "run", "exec"]);
+    expect(result.code).toBe(0);
+  });
+
+  test("the watchdog says it is closing, then looks once more before it ends the box", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
+    const log = engineLog(result);
+    expect(log).toContain(': > "$closing"');
+    expect(log).toContain("busy || exit 0");
+    expect(log).toContain('compgen -G "$launches/*"');
+  });
+
   test("the container drops all capabilities", () => {
     // Nested containers off: they keep two (see below).
     const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_NESTED: "0" });

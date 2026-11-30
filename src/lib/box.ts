@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { setting } from "./config.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
 import {
@@ -448,20 +448,72 @@ export function boxState(name: string): string {
   }
 }
 
-function canReuseBox(name: string, state: string): boolean {
-  if (!state.startsWith("true 2 ")) return false;
-  if (engineMode() !== "podman") return true;
+/**
+ * The folder in the box where launches meet its idle watchdog. It is in
+ * the container's own filesystem, so it goes with the box.
+ */
+const LAUNCH_DIR = "/tmp/.orca-box";
 
-  // Podman can report a box as running when its OCI runtime has stopped it.
-  // Probe before starting the agent, so an agent's exit can never trigger a retry.
-  const probe = spawnProgram("podman", ["exec", name, "true"], {
-    stdout: "ignore",
+/**
+ * Tell the box a launch is on its way in, and ask whether it is closing.
+ *
+ * The box's watchdog ends the box once nothing has run in it for a while.
+ * A launch that finds the box running still takes a moment to start its
+ * agent, and if the watchdog looks in that moment it ends the box and the
+ * agent is killed before it begins, without a word. So the two take turns:
+ * the launch leaves a file in launches/ before it looks for `closing`, and
+ * the watchdog writes `closing` before it takes its last look (which counts
+ * those files as something running). Either the watchdog sees the launch
+ * and stays, or the launch sees `closing` and waits for the box to go.
+ * The agent removes the file as it starts (see agentExecArgs).
+ *
+ * $1 is the launch's token. Prints "ok" or "closing".
+ */
+export const LAUNCH_CLAIM = `d=${LAUNCH_DIR}; mkdir -p "$d/launches" && : > "$d/launches/$1" || exit 1
+if [ -e "$d/closing" ]; then echo closing; else echo ok; fi`;
+
+/** The engine's arguments that start the agent in the box, and drop the launch's token. */
+export function agentExecArgs(token: string, args: string[]): string[] {
+  return ["bash", "-c", `rm -f "${LAUNCH_DIR}/launches/$0"; exec "$@"`, token, ...args];
+}
+
+/** Ask the box whether it can take the launch: "ok", "closing", or the failure. */
+function claimBox(name: string, token: string): { answer: "ok" | "closing" | "failed"; error: string } {
+  const probe = spawnProgram(engineBinary(), ["exec", name, "bash", "-c", LAUNCH_CLAIM, "_", token], {
+    stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
   });
-  if (!probe || probe.exitCode === 0) return true;
-  const error = new TextDecoder().decode(probe.stderr);
-  return !/^Error: OCI runtime error: [^\r\n]*\bcontainer\b[^\r\n]*\bis not running\b/m.test(error);
+  if (!probe) return { answer: "ok", error: "" };
+  if (probe.exitCode !== 0) {
+    return { answer: "failed", error: new TextDecoder().decode(probe.stderr) };
+  }
+  const out = new TextDecoder().decode(probe.stdout);
+  return { answer: /\bclosing\b/.test(out) ? "closing" : "ok", error: "" };
+}
+
+function canReuseBox(name: string, state: string, token: string): boolean {
+  if (!state.startsWith("true 2 ")) return false;
+
+  // The probe also tells the box this launch is coming (see LAUNCH_CLAIM).
+  // It runs before the agent starts, so an agent's exit can never trigger a
+  // retry.
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const { answer, error } = claimBox(name, token);
+    if (answer === "ok") return true;
+    if (answer === "failed") {
+      // Podman can report a box as running when its OCI runtime has
+      // stopped it. Any other failure leaves the box alone.
+      if (engineMode() !== "podman") return true;
+      return !/^Error: OCI runtime error: [^\r\n]*\bcontainer\b[^\r\n]*\bis not running\b/m.test(error);
+    }
+    // Closing: the watchdog either sees this launch and stays (and the
+    // next look says ok), or ends the box. Wait for whichever it is.
+    if (Date.now() > deadline) return false;
+    Bun.sleepSync(200);
+    if (!boxState(name).startsWith("true 2 ")) return false;
+  }
 }
 
 /**
@@ -640,18 +692,19 @@ fi
 # A note for the agents, in the home folder, where it survives.
 cat > "$HOME/.orca-box.md" <<'ORCA_BOX_NOTE'
 ${BOX_NOTE}ORCA_BOX_NOTE
-step=15; limit=$(( (IDLE_SECONDS + step - 1) / step )); idle=0
-while :; do
-  sleep "$step" & wait $!
-  # Link in skills installed on the host since the box started: $1 is the
-  # script, $2 the host home folder it reads them from.
-  [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
-  # Idle: nothing runs but this script, and Podman's own service, pause
+# Launches on their way in leave a file in launches/ before they look for
+# closing (see LAUNCH_CLAIM in box.ts), and count as something running.
+launches=${LAUNCH_DIR}/launches; closing=${LAUNCH_DIR}/closing
+mkdir -p "$launches" 2>/dev/null; rm -f "$closing"
+busy() {
+  # A launch that hasn't arrived within a minute never will.
+  find "$launches" -mindepth 1 -mmin +1 -delete 2>/dev/null
+  compgen -G "$launches/*" >/dev/null && return 0
+  # Nothing runs but this script, and Podman's own service, pause
   # process and network helper. A container started in the box (its
   # conmon) counts -- unless the container is gone: Podman 4.3 leaves the
   # conmons of exec sessions behind when a container is removed while
   # they run (testcontainers does that), and those orphans are ended.
-  busy=0
   for p in /proc/[0-9]*; do
     [ "\${p#/proc/}" = 1 ] && continue
     comm=""; read -r comm < "$p/comm" 2>/dev/null
@@ -664,10 +717,24 @@ while :; do
         kill "\${p#/proc/}" 2>/dev/null; continue
       fi
     fi
-    case "$comm" in podman|"podman pause"|catatonit|slirp4netns|"") ;; *) busy=1; break ;; esac
+    case "$comm" in podman|"podman pause"|catatonit|slirp4netns|"") ;; *) return 0 ;; esac
   done
-  if [ "$busy" = 0 ]; then idle=$((idle + 1)); else idle=0; fi
-  [ "$idle" -ge "$limit" ] && exit 0
+  return 1
+}
+step=15; limit=$(( (IDLE_SECONDS + step - 1) / step )); idle=0
+while :; do
+  sleep "$step" & wait $!
+  # Link in skills installed on the host since the box started: $1 is the
+  # script, $2 the host home folder it reads them from.
+  [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
+  if busy; then idle=0; else idle=$((idle + 1)); fi
+  if [ "$idle" -ge "$limit" ]; then
+    # Say the box is closing, then look once more: a launch that came in
+    # meanwhile is seen now, or it sees closing and makes a new box.
+    : > "$closing"
+    busy || exit 0
+    rm -f "$closing"; idle=0
+  fi
 done`;
 }
 
@@ -884,14 +951,17 @@ export async function runAgent(args: string[]): Promise<void> {
   const lock = new BoxLock(lockDir, name);
   const lockTimeout = Number(process.env.ORCA_BOX_LOCK_TIMEOUT ?? 60);
 
+  // This launch's token, for the box's watchdog (see LAUNCH_CLAIM).
+  const token = `${process.pid}-${randomBytes(4).toString("hex")}`;
+
   let state = boxState(name);
-  if (!canReuseBox(name, state)) {
+  if (!canReuseBox(name, state, token)) {
     const got = await lock.acquire(lockTimeout);
     if (got) {
       try {
         // Another launch may have replaced the box while we waited.
         state = boxState(name);
-        if (!canReuseBox(name, state)) {
+        if (!canReuseBox(name, state, token)) {
           if (state) {
             if (state.startsWith("true 2 ")) {
               warn("Podman's runtime stopped this workspace's box. Creating a new one.");
@@ -907,7 +977,7 @@ export async function runAgent(args: string[]): Promise<void> {
     } else {
       // The other launch may have finished while we waited.
       state = boxState(name);
-      if (!canReuseBox(name, state)) {
+      if (!canReuseBox(name, state, token)) {
         die(
           `orca-box: timed out after ${lockTimeout}s waiting for another launch in this workspace.\n` +
             `orca-box: process ${lock.holder()} holds the lock (${lock.file})`,
@@ -987,7 +1057,7 @@ export async function runAgent(args: string[]): Promise<void> {
       // A browser the home folder has, for the images that have none.
       ...homeBrowserEnv(name),
       name,
-      ...args,
+      ...agentExecArgs(token, args),
     ],
     { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
   );
