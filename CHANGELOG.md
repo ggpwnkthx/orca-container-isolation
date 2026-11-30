@@ -7,6 +7,13 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `orca-box setup` removes running boxes after it builds the agent image,
+  as `orca-box setup --update` already did, so they use the new image.
+  A box only switched images once it went idle, and one with an agent in
+  it never does. `--keep-boxes` leaves them running; the background
+  update always does. A failed build removes nothing.
+
 ## [1.8.0]
 
 ### Added

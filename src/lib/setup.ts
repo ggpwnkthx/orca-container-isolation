@@ -432,18 +432,21 @@ export async function setup(options: SetupOptions): Promise<void> {
   }
 
   if (options.build) {
-    if (options.mode === "update") {
-      say(`Rebuilding ${setting("ORCA_BOX_IMAGE")} with the latest agent versions`);
-      buildImage(data, true);
-      if (!options.keepBoxes) {
-        say("Removing running boxes so new launches use the new image");
-        removeAllBoxes();
-      } else {
-        say("Running boxes switch to the new image once they go idle");
-      }
-    } else {
-      say(`Building ${setting("ORCA_BOX_IMAGE")} (first build takes a few minutes)`);
-      buildImage(data);
+    const update = options.mode === "update";
+    say(
+      update
+        ? `Rebuilding ${setting("ORCA_BOX_IMAGE")} with the latest agent versions`
+        : `Building ${setting("ORCA_BOX_IMAGE")} (first build takes a few minutes)`,
+    );
+    // A box keeps the image it was made with for as long as it runs, and
+    // one with an agent in it never goes idle: so the boxes go, unless
+    // they are to be kept (the background update keeps them).
+    const boxes = buildImage(data, update) ? boxIds() : [];
+    if (boxes.length > 0 && !options.keepBoxes) {
+      say(`Removing ${boxes.length} running box(es) so new launches use the new image`);
+      removeAllBoxes();
+    } else if (boxes.length > 0) {
+      say("Running boxes switch to the new image once they go idle (or: orca-box archive --all)");
     }
   } else if (nestedSupported() && imageLabel(setting("ORCA_BOX_IMAGE"), "orca.nested") !== "1") {
     plain("    The agent image has no Podman in it yet; nested containers start");

@@ -159,7 +159,8 @@ container per Orca workspace for Claude Code, Codex and pi. Uses Podman if it
 works, otherwise Docker.
 
   orca-box setup              install/update Orca, install orca-box, build the
-                              agent image, point Orca's agents at orca-box
+                              agent image (and remove running boxes, so they
+                              use it), point Orca's agents at orca-box
   orca-box setup --update     same, and rebuild the image with the latest
                               agent versions
   orca-box setup --uninstall  remove orca-box (program, image, containers) and
@@ -188,6 +189,9 @@ Options:
   --no-launch         don't start Orca to apply its settings
   --no-orca           don't change Orca's settings
   --no-build          don't build the agent image
+  --keep-boxes        after building the image, leave running boxes alone
+                      (they switch to it once they go idle). Without it,
+                      they are removed, which stops agents running in them
 
 Orca goes to ~/AppImages/orca.AppImage (ORCA_APPIMAGE_DIR to change) with an
 application-menu entry, or to ~/Applications/Orca.app (ORCA_APP_DIR) on

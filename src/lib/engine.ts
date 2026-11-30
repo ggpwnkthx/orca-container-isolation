@@ -517,8 +517,8 @@ export function imageLabel(image: string, label: string): string {
   }
 }
 
-/** Build the agent image from a folder holding the Containerfile. */
-export function buildImage(dir: string, update = false): void {
+/** Build the agent image from a folder holding the Containerfile. False if it failed. */
+export function buildImage(dir: string, update = false): boolean {
   const args = ["build", "-f", join(dir, "Containerfile"), "-t", setting("ORCA_BOX_IMAGE")];
   // Which orca-box built the image, in the image itself and in its
   // label: so that a box can be traced back to the program that made
@@ -546,5 +546,7 @@ export function buildImage(dir: string, update = false): void {
   });
   if (proc.exitCode !== 0) {
     warn("the agent image could not be built; see the errors above");
+    return false;
   }
+  return true;
 }
