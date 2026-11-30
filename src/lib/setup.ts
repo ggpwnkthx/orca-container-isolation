@@ -44,6 +44,7 @@ import { configure, runningOrca, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
 import { currentProgram, paths, type Paths } from "./paths.ts";
 import { die, plain, say, warn } from "./output.ts";
+import { changeUserPath, onPath, processPath } from "./winpath.ts";
 import { findCommand, hasCommand, runIfPresent } from "./which.ts";
 
 export interface SetupOptions {
@@ -264,6 +265,11 @@ export async function uninstall(options: SetupOptions): Promise<void> {
   removeLegacyCommands(bin);
   removeLegacyTimer();
   removeIfThere(join(bin, isWindows() ? "orca-box.cmd" : "orca-box"));
+  if (isWindows()) {
+    const removed = changeUserPath("remove", bin);
+    if (removed === "removed") say(`Removed ${bin} from your PATH`);
+    else if (removed === "failed") warn(`couldn't take ${bin} off your PATH; remove it yourself`);
+  }
   rmSync(data, { recursive: true, force: true });
   rmSync(CONFIG_FILE_DIR, { recursive: true, force: true });
   say(
@@ -467,15 +473,19 @@ export async function setup(options: SetupOptions): Promise<void> {
     );
   }
 
-  const pathEntries = (process.env.PATH ?? "").split(":");
-  if (!pathEntries.includes(bin)) {
+  if (!onPath(bin, processPath())) {
     if (isWindows()) {
-      // On Windows the commands are .cmd files, and they are only found
-      // if their folder is on the PATH.
-      if (addToUserPath(bin)) {
-        say(`Added ${bin} to your PATH (open a new terminal to use it)`);
-      } else {
-        warn(`${bin} is not on your PATH; add it to use the commands by name`);
+      // On Windows the commands are only found if their folder is on the
+      // PATH. It may be there already, for terminals opened since.
+      switch (changeUserPath("add", bin)) {
+        case "added":
+          say(`Added ${bin} to your PATH (open a new terminal to use it)`);
+          break;
+        case "present":
+          plain(`    ${bin} is on your PATH (open a new terminal to use it)`);
+          break;
+        default:
+          warn(`${bin} is not on your PATH; add it to use the commands by name`);
       }
     } else {
       warn(`${bin} is not on your PATH; Orca uses the full paths, so that's fine.`);
@@ -516,29 +526,6 @@ export async function setup(options: SetupOptions): Promise<void> {
   }
 
   printSummary(options, orcaDone, runningFrom);
-}
-
-/**
- * Add a folder to the user's PATH on Windows.
- *
- * The user's own PATH is changed, not the machine's, so nothing needs
- * administrator rights. It is read and written with .NET, which does not
- * truncate it the way `setx` does.
- */
-function addToUserPath(dir: string): boolean {
-  const script = [
-    "$p = [Environment]::GetEnvironmentVariable('Path','User')",
-    "if ($p -and $p.Split(';') -notcontains '${dir}') {",
-    "  [Environment]::SetEnvironmentVariable('Path', $p + ';${dir}', 'User')",
-    "}",
-  ].join("; ");
-  const done = runIfPresent("powershell", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    script,
-  ]);
-  return done === 0;
 }
 
 /**

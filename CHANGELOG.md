@@ -17,6 +17,14 @@ and this project uses [semantic versioning](https://semver.org/).
   box: either it sees the launch and stays, or the launch waits for it to
   go and makes a new one. Boxes made by an older version keep the old
   check until they go idle.
+- On Windows, adding orca-box's folder to your PATH works as it says.
+  Setup no longer says "Added … to your PATH" every time (it split the
+  PATH on `:`, so it never saw the folder already there); a user without a
+  PATH of their own gets one instead of being told it was added; a `'` in
+  the user name no longer breaks it; and entries such as
+  `%USERPROFILE%\AppData\Local\Microsoft\WindowsApps` are no longer
+  written back expanded. `orca-box setup --uninstall` now takes the folder
+  off the PATH again.
 
 ## [1.8.5]
 

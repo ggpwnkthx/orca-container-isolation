@@ -8,15 +8,16 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { containerPath, hostPath } from "../src/lib/hostpath.ts";
 import { assetNames } from "../src/lib/app.ts";
 import { windowsAssetNames } from "../src/lib/windowsapp.ts";
 import { configHome, dataHome, isWindows, programAsset } from "../src/lib/platform.ts";
 import { paths } from "../src/lib/paths.ts";
 import { podmanSupported } from "../src/lib/engine.ts";
+import { changeUserPath, onPath, userPathScript } from "../src/lib/winpath.ts";
 
 const realPlatform = process.platform;
 
@@ -198,5 +199,119 @@ describe("the commands", () => {
       configurable: true,
     });
     expect(podmanSupported()).toBe(true);
+  });
+});
+
+describe("the commands' folder on the Windows PATH", () => {
+  const dir = "C:\\Users\\O'Brien\\AppData\\Local\\orca-box\\bin";
+
+  test("a folder on the PATH is found, whatever its case or trailing backslash", () => {
+    const path = `C:\\Windows\\system32;c:\\users\\o'brien\\appdata\\local\\orca-box\\BIN\;C:\\Tools`;
+    expect(onPath(dir, path, true)).toBe(true);
+    expect(onPath(dir, `"${dir}";C:\\Tools`, true)).toBe(true);
+  });
+
+  test("the drive letters' colons are not taken for separators", () => {
+    // Split on ":", nothing on a Windows PATH ever matched.
+    expect(onPath(dir, `C:\\Windows;${dir}`, true)).toBe(true);
+    expect(onPath(dir, "C:\\Windows;C:\\Tools", true)).toBe(false);
+  });
+
+  test("Linux and macOS PATHs are split on colons, and case matters", () => {
+    expect(onPath("/home/me/.local/bin", "/usr/bin:/home/me/.local/bin/", false)).toBe(true);
+    expect(onPath("/home/me/.local/bin", "/usr/bin:/home/me/.LOCAL/bin", false)).toBe(false);
+  });
+
+  test("the folder reaches PowerShell outside the script", () => {
+    // A ' in the user name would end a quoted string in the script.
+    for (const action of ["add", "remove"] as const) {
+      const script = userPathScript(action);
+      expect(script).toContain("$env:ORCA_BOX_PATH_DIR");
+      expect(script).not.toContain("O'Brien");
+    }
+  });
+
+  test("the PATH is read as stored, so %VARIABLES% in it stay as they are", () => {
+    const script = userPathScript("add");
+    expect(script).toContain("DoNotExpandEnvironmentNames");
+    expect(script).toContain("GetValueKind('Path')");
+    expect(script).not.toContain("GetEnvironmentVariable('Path'");
+  });
+
+  test("a user without a PATH of their own gets one", () => {
+    // The old script only appended to a PATH that was there.
+    const script = userPathScript("add");
+    expect(script).toContain("else { $d }");
+    expect(script).toContain("ExpandString");
+  });
+
+  test("removing it takes out only that folder", () => {
+    const script = userPathScript("remove");
+    expect(script).toContain("Where-Object { -not (Same $_) }");
+    expect(script).toContain("'absent'");
+  });
+
+  /** A fake powershell on the PATH, which says `reply` and records what it got. */
+  function fakePowershell(reply: string, code = 0): { log: string; restore: () => void } {
+    const work = mkdtempSync(join(tmpdir(), "orca-box-ps-"));
+    const log = join(work, "log");
+    const program = join(work, "powershell");
+    writeFileSync(
+      program,
+      `#!/bin/sh\nprintf '%s\\n' "$ORCA_BOX_PATH_DIR" "$@" > '${log}'\nprintf '${reply}'\nexit ${code}\n`,
+    );
+    chmodSync(program, 0o755);
+    const saved = process.env.PATH;
+    process.env.PATH = `${work}${delimiter}${saved ?? ""}`;
+    return {
+      log,
+      restore: () => {
+        process.env.PATH = saved;
+        rmSync(work, { recursive: true, force: true });
+      },
+    };
+  }
+
+  test.skipIf(realPlatform === "win32")("what PowerShell says it did is what is reported", () => {
+    for (const [reply, code, want] of [
+      ["added\\r\\n", 0, "added"],
+      ["some warning\\npresent\\n", 0, "present"],
+      ["removed\\n", 0, "removed"],
+      ["absent\\n", 0, "absent"],
+      // A script that ran but said nothing did not add anything.
+      ["", 0, "failed"],
+      ["added\\n", 1, "failed"],
+    ] as const) {
+      const fake = fakePowershell(reply, code);
+      try {
+        expect(changeUserPath("add", dir)).toBe(want);
+      } finally {
+        fake.restore();
+      }
+    }
+  });
+
+  test.skipIf(realPlatform === "win32")("the folder and the script reach PowerShell intact", () => {
+    const fake = fakePowershell("added\\n");
+    try {
+      changeUserPath("add", dir);
+      const [got, ...args] = readFileSync(fake.log, "utf8").trimEnd().split("\n");
+      expect(got).toBe(dir);
+      expect(args.slice(0, 3)).toEqual(["-NoProfile", "-NonInteractive", "-EncodedCommand"]);
+      const script = Buffer.from(args[3] ?? "", "base64").toString("utf16le");
+      expect(script).toBe(userPathScript("add"));
+    } finally {
+      fake.restore();
+    }
+  });
+
+  test("no PowerShell is a failure, not a success", () => {
+    const saved = process.env.PATH;
+    process.env.PATH = mkdtempSync(join(tmpdir(), "orca-box-empty-"));
+    try {
+      expect(changeUserPath("add", dir)).toBe("failed");
+    } finally {
+      process.env.PATH = saved;
+    }
   });
 });
