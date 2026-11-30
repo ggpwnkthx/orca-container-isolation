@@ -40,7 +40,7 @@ import {
 } from "./engine.ts";
 import { containerfile, chromiumWrapper } from "../assets/skill-sync.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
-import { configure, runningOrca, userDataDir } from "./orca.ts";
+import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
 import { currentProgram, paths, type Paths } from "./paths.ts";
 import { die, plain, say, warn } from "./output.ts";
@@ -216,9 +216,10 @@ export async function uninstall(options: SetupOptions): Promise<void> {
         // one that has to be put back.
         prefix: orcaCommandPrefix(),
       });
-    } catch {
+    } catch (err) {
       warn(
-        "couldn't reach Orca; reset the agent commands in Settings → Agents yourself",
+        `Orca's agent commands weren't reset: ${(err as Error).message}\n` +
+          "    Reset them in Settings → Agents yourself.",
       );
     }
   }
@@ -516,7 +517,9 @@ export async function setup(options: SetupOptions): Promise<void> {
       runningFrom = running.appimage;
       say("Pointing Orca's Claude Code, Codex and pi agents at orca-box");
       orcaDone = await configureOrca(options.yolo);
-      if (!orcaDone) warn("Orca's settings weren't changed (see above).");
+      if (!orcaDone) warn("Not all of Orca's settings were changed (see above).");
+    } else {
+      warn(`Orca isn't running (no live ${runtimeFile()}), so its settings weren't changed.`);
     }
   }
 
@@ -611,6 +614,7 @@ function removeIfThere(path: string): void {
  *
  * On Linux that is the AppImage, started with setsid so it outlives the
  * installer. On macOS it is an application bundle, started with `open`.
+ * On Windows it is the installed Orca.exe, started and not waited for.
  */
 export function startApp(app: string): void {
   if (isMac()) {
@@ -628,11 +632,15 @@ export function startApp(app: string): void {
       warn("Orca isn't installed yet; install it and run orca-box configure-orca");
       return;
     }
-    Bun.spawnSync([installed], {
+    // Started and let go: Orca runs until the user quits it, and waiting
+    // for it would hold the setup until then -- so the settings were
+    // never changed.
+    Bun.spawn([installed], {
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
-    });
+      detached: true,
+    }).unref();
     return;
   }
   runIfPresent("setsid", ["-f", app], {

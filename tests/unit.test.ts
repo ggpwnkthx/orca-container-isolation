@@ -798,7 +798,7 @@ describe("talking to Orca", () => {
     const sock = join(work, `orca-${name}.sock`);
     const daemon = Bun.spawn(
       [process.execPath, join(import.meta.dir, "mocks", "orca-daemon.ts"), dataDir, sock],
-      { stdout: "ignore", stderr: "ignore" },
+      { stdout: "ignore", stderr: "ignore", env: { ...process.env, ...env } },
     );
     try {
       for (let i = 0; i < 50; i++) {
@@ -862,6 +862,37 @@ describe("talking to Orca", () => {
       // The whole change is still a success.
       expect(set.exitCode).toBe(0);
     });
+  });
+
+  test("a refused agent is said, and the others are still changed", async () => {
+    await withMockOrca(
+      "refuse",
+      async (run) => {
+        const set = run([]);
+        const out = new TextDecoder().decode(set.stdout);
+        expect(out).toContain("orca-box claude");
+        expect(out).toContain("codex   command: left as codex --yolo (refused by the test)");
+        // pi comes after the refused agent, and is still changed.
+        expect(out).toContain("orca-box pi");
+        expect(set.exitCode).toBe(1);
+      },
+      { ORCA_MOCK_REFUSE_COMMAND: "codex" },
+    );
+  });
+
+  test("it warns when it can't read what the agents had before", async () => {
+    await withMockOrca(
+      "noread",
+      async (run) => {
+        const set = run([]);
+        const out = new TextDecoder().decode(set.stdout);
+        const err = new TextDecoder().decode(set.stderr);
+        expect(err).toContain("couldn't read Orca's current agent commands");
+        expect(out).toContain("claude  command: (unknown) -> orca-box claude");
+        expect(set.exitCode).toBe(0);
+      },
+      { ORCA_MOCK_REFUSE_READ: "1" },
+    );
   });
 
   test("a path with a space in it is quoted, and is still ours", async () => {

@@ -416,6 +416,15 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
   const before = await currentOverrides();
   let failed = false;
 
+  if (action === "set" && before === null) {
+    // The commands are still set, but what was there before can't be
+    // kept, so --unset won't be able to put it back.
+    warn(
+      "couldn't read Orca's current agent commands, so they weren't saved;\n" +
+        "    `configure-orca --unset` will put back the defaults, not them.",
+    );
+  }
+
   if (action === "set" && before !== null) {
     for (const agent of AGENTS) {
       const old = before[agent] ?? "";
@@ -427,12 +436,23 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
     writeFileSync(savedPath, `${JSON.stringify(saved, null, 2)}\n`);
   }
 
+  // Each agent is changed on its own: a refusal for one is said, and the
+  // others are still done, so the output says exactly which were changed.
+  const was = (old: string) => (before === null ? "(unknown)" : old || "(default)");
   for (const agent of AGENTS) {
     const old = before?.[agent] ?? "";
     if (action === "set") {
       const next = `${prefix} ${agent}`;
-      await mutate({ type: "command", agent, value: next });
-      process.stdout.write(`  ${agent.padEnd(7)} command: ${old || "(default)"} -> ${next}\n`);
+      try {
+        await mutate({ type: "command", agent, value: next });
+      } catch (err) {
+        process.stdout.write(
+          `  ${agent.padEnd(7)} command: left as ${was(old)} (${(err as Error).message})\n`,
+        );
+        failed = true;
+        continue;
+      }
+      process.stdout.write(`  ${agent.padEnd(7)} command: ${was(old)} -> ${next}\n`);
       if (yolo) {
         // Not every agent has a permission mode in Orca (pi has none),
         // and Orca refuses the change for those. The command is set
@@ -453,10 +473,17 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
         failed = true;
       } else if (isOurs(old, boxPath, prefix)) {
         const previous = typeof saved[agent] === "string" ? saved[agent] : "";
-        await mutate({ type: "command", agent, value: previous });
-        process.stdout.write(
-          `  ${agent.padEnd(7)} command: ${old} -> ${previous || "(default)"}\n`,
-        );
+        try {
+          await mutate({ type: "command", agent, value: previous });
+          process.stdout.write(
+            `  ${agent.padEnd(7)} command: ${old} -> ${previous || "(default)"}\n`,
+          );
+        } catch (err) {
+          process.stdout.write(
+            `  ${agent.padEnd(7)} command: left as ${old} (${(err as Error).message})\n`,
+          );
+          failed = true;
+        }
       } else {
         process.stdout.write(`  ${agent.padEnd(7)} left as ${old || "(default)"}\n`);
       }

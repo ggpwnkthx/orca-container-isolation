@@ -29,6 +29,11 @@ const state: Record<string, string> = {
 const modes: Record<string, string> = {};
 const WITHOUT_PERMISSION_MODE = ["pi"];
 
+// For the tests of what goes wrong: an agent whose command Orca refuses
+// to change, and a daemon that won't say what the commands are.
+const REFUSE_COMMAND = (process.env.ORCA_MOCK_REFUSE_COMMAND ?? "").split(",").filter(Boolean);
+const REFUSE_READ = process.env.ORCA_MOCK_REFUSE_READ === "1";
+
 const [userData, socketPath] = process.argv.slice(2);
 if (!userData || !socketPath) {
   process.stderr.write("usage: orca-daemon.ts <user-data-dir> <socket-path>\n");
@@ -60,6 +65,10 @@ const server = createServer((socket) => {
       let reply: Record<string, unknown>;
       switch (message.method) {
         case "settings.getAgentLaunch":
+          if (REFUSE_READ) {
+            reply = { id: message.id, ok: false, error: { message: "not now" } };
+            break;
+          }
           reply = {
             id: message.id,
             ok: true,
@@ -90,6 +99,10 @@ const server = createServer((socket) => {
             }
             modes[agent] = params.mode ?? "";
             reply = { id: message.id, ok: true, result: {} };
+            break;
+          }
+          if (REFUSE_COMMAND.includes(agent)) {
+            reply = { id: message.id, ok: false, error: { message: "refused by the test" } };
             break;
           }
           if (agent) state[agent] = params.value ?? "";
