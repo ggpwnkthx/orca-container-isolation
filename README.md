@@ -85,7 +85,8 @@ Running it like that sets everything up. It installs **into your own
 account**: the program copies itself to `~/.local/share/orca-box`, the
 commands go to `~/.local/bin`, the settings to `~/.config/orca-box`, and
 the Orca app to `~/AppImages` (Linux) or `~/Applications` (macOS). Nothing
-is written outside your home directory and nothing needs `sudo`.
+is written outside your home directory (unless you set `PREFIX`) and
+nothing needs `sudo`.
 
 It then builds the agent image, installs the Orca app and points Orca's
 Claude Code, Codex and pi agents at orca-box, so that launching them from
@@ -129,9 +130,38 @@ setup adds that folder to your PATH for you.
 | `--yolo` | set the agents to Yolo permissions (the container is the boundary). Orca has no Yolo mode for every agent: pi has none, and for it the permission is left as it was |
 | `--gh-auth` | give agents your GitHub credentials, read-only (boxes that are already running need `orca-box archive`) |
 | `--no-nested` | don't let agents run containers inside their boxes (on by default on Podman hosts; see [Containers in the box](#containers-in-the-box)) |
+| `--nested` | turn nested containers back on after `--no-nested` |
 | `--no-orca-app` | don't download or update the Orca app |
+| `--orca-from FILE` | install Orca from an app file you downloaded yourself |
+| `--update` | rebuild the image with the latest agent versions as well |
+| `--keep-boxes` | after building the image, leave running boxes alone (they switch once they go idle) |
+| `--no-build` | don't build the agent image |
+| `--no-orca` | don't change Orca's settings |
+| `--no-launch` | don't start Orca to apply its settings |
 
+`--git`, `--gh-auth` and `--no-nested` are saved in `~/.config/orca-box/config`.
 `orca-box setup --help` has the full list.
+
+Setup also takes a few environment variables:
+
+| Variable | What it does |
+| --- | --- |
+| `PREFIX` | where to install (default `~/.local`, `%LOCALAPPDATA%\orca-box` on Windows); the command goes to `$PREFIX/bin` |
+| `ORCA_BOX_ENGINE` | `podman` or `docker`, instead of detecting it |
+| `ORCA_APPIMAGE_DIR` | where the Orca AppImage goes (Linux, default `~/AppImages`) |
+| `ORCA_APP_DIR` | where `Orca.app` goes (macOS, default `~/Applications`) |
+| `ORCA_BOX_SOURCE_URL` | another copy of the releases to install and update from |
+| `ORCA_BOX_ALLOW_UNVERIFIED` | `1` installs an Orca download that has no checksum to check it against |
+
+### Uninstalling
+
+```sh
+orca-box setup --uninstall           # the program, the image and the boxes
+orca-box setup --uninstall --purge   # and the Orca app and your saved logins
+```
+
+Uninstalling also puts back the agent commands Orca had before. Without
+`--purge`, it keeps the Orca app and the home volume that holds the logins.
 
 ## What gets installed
 
@@ -156,7 +186,7 @@ There is one command, with subcommands:
 | `orca-box archive [--all]` | remove boxes now instead of waiting for idle |
 | `orca-box configure-orca` | point Orca's agents at `orca-box` (or `--unset`) |
 | `orca-box install-orca` | install/update the Orca app + menu entry |
-| `orca-box update` | update `orca-box` from the latest release |
+| `orca-box update [--check]` | update `orca-box` from the latest release (or only say whether there is one) |
 | `orca-box setup` | the installer itself |
 
 The separate `orca-box-*` commands of older versions are gone; setup
@@ -188,7 +218,7 @@ command is a little different on each platform:
 | Windows | the full path of `orca-box.exe` (a `.cmd` file cannot be started without a shell, and Orca's background jobs start the program itself) |
 
 A path with a space in it is quoted, so that the shell reads it as one
-word. With `--yolo`, the agents are set to Yolo permissions as well --
+word. With `--yolo`, the agents are set to Yolo permissions as well —
 except pi, which has no permission mode in Orca: for it, the permission is
 left as it was.
 
@@ -225,6 +255,11 @@ Each Orca workspace gets its own container, built from
 
 It cannot see the rest of your home directory, `~/.ssh`, or other repos.
 
+Run outside a repo, a box sees less. From your home folder itself, a
+`~/.dotdir`, or anywhere outside your home, it gets a throwaway box with
+no host files at all. From any other folder under your home, it sees
+just that folder.
+
 ### The image
 
 The agent image is built on Fedora (`registry.fedoraproject.org/fedora:45`),
@@ -233,6 +268,12 @@ ship it first, and a stable Fedora takes new versions as updates, so each
 rebuild (`orca-box update --agents`) brings the newest Podman, Compose,
 Node 24, Chromium and GitHub CLI. The `node` user (UID 1000, home
 `/home/node`) is the same as before.
+
+Claude Code, Codex and pi are installed in the image system-wide, along
+with Bun (and `bunx`), yarn, git, ripgrep, fd, jq, Python and a compiler.
+Because they live in the image and not in the shared home volume, the
+agents' own auto-updaters can't change them: rebuild the image to update
+them (`orca-box update --agents`).
 
 ### The browser in the image
 
@@ -256,8 +297,8 @@ skills).
 - A **wrapper** at `/usr/local/bin/chromium`, which is what the browser
   tools find (`IMPECCABLE_BROWSER`, `CHROME_PATH` and
   `PUPPETEER_EXECUTABLE_PATH` point at it too). It turns Chromium's own
-  sandbox off -- the boxes drop every capability, so it cannot start, and
-  the container is the sandbox here -- and gives every run a profile of
+  sandbox off — the boxes drop every capability, so it cannot start, and
+  the container is the sandbox here — and gives every run a profile of
   its own, because the boxes share one home folder.
 - `~/.local/bin` on the `PATH`, so a program the user installed once is
   found in every box.
@@ -306,6 +347,7 @@ their own. Short image names (`nginx`, `redis`) are looked up on Docker
 Hub.
 
 ### What survives, and what does not
+
 A box is thrown away when nothing has been running in it for a couple of
 minutes, and the next launch makes a new one. That is the difference
 between a box and a container you leave running, and it catches people
@@ -345,6 +387,12 @@ The host needs very little:
 | --- | --- | --- |
 | `git` | finding the worktree | the installer says so |
 | Docker, or Podman on Linux and macOS | running the boxes | the installer says so |
+
+An engine that is installed but not running is started by setup rather
+than reported as missing. That covers Docker Desktop on macOS and Windows,
+a stopped Podman machine on macOS, and the Docker service on Linux
+(through systemd, which asks for a password itself when it needs one). A
+Podman machine that doesn't exist yet is not created.
 
 Nothing else is needed: the program brings its own runtime, and it does
 its own downloading. Everything else is optional and checked where it is
@@ -430,10 +478,8 @@ Podman if it works, otherwise Docker. Both are fine; the difference is in how
 your user maps onto the container's (`userns=keep-id` for Podman, your own
 UID/GID for Docker, container root for rootless Docker).
 
-On Windows, Docker is the only engine. The boxes mount the worktree at
-Docker Desktop's path (`C:\Users\me\project` becomes `/c/Users/me/project`)
-and map the host user onto a Linux uid, and Podman's machine has neither, so
-the installer refuses Podman and points at Docker Desktop.
+On Windows, Docker is the only engine (see [On Windows](#on-windows)).
+Set `ORCA_BOX_ENGINE=podman` or `docker` to choose instead of detecting.
 
 ## Configuration
 
@@ -446,6 +492,7 @@ over the file; the file wins over the defaults.
 | `ORCA_BOX_IDLE_SECONDS` | `120` | how long a box lives with nothing running |
 | `ORCA_BOX_MEMORY` | `8g` | memory limit per box (empty: no limit) |
 | `ORCA_BOX_IMAGE` | `localhost/orca-agents:latest` | the agent image |
+| `ORCA_BOX_HOME_VOLUME` | `orca-agent-home` | the named volume every box uses as `$HOME` |
 | `ORCA_BOX_SKILLS` | `1` | `0` turns off the host-skill mounts |
 | `ORCA_BOX_GH_AUTH` | `0` | `1` gives agents your `gh` credentials |
 | `ORCA_BOX_NO_NEW_PRIVILEGES` | `1` | `0` drops `--security-opt no-new-privileges` (for engines that don't know it) |
@@ -460,6 +507,7 @@ over the file; the file wins over the defaults.
 build.sh                builds the self-contained executable into dist/
 src/
   main.ts               the command line: usage and dispatch
+  globals.d.ts          declares the version build.sh bakes in
   lib/
     box.ts              the box: mounts, locking, creation, exec
     command.ts          which subcommand was asked for
@@ -477,51 +525,53 @@ src/
     release.ts          downloads, checksums and the Orca release
     setup.ts            the installer
     update.ts           self-update
+    version.ts          the program's version
+    winpath.ts          the user's PATH on Windows
     output.ts           say / warn / die
     which.ts            finding programs on PATH
   assets/
-    skill-sync.ts       embeds the Containerfile, the skill-sync script and the browser wrapper
-container/              the Containerfile, the skill-sync script and the browser wrapper
+    skill-sync.ts       embeds the Containerfile, skill-sync.sh and chromium.sh
+    assets.d.ts         type declarations for the embedded files
+container/
+  Containerfile         the agent image
+  skill-sync.sh         links the host's skills into a running box
+  chromium.sh           the browser wrapper
 tests/                  the test suite
 ```
 
-### Editing
+### Building and testing
 
 The program is **TypeScript, running on Bun**. Edit `src/`, then:
 
 ```sh
 bun install        # once
-bun test           # the test suite
+bun test           # the test suite; it needs no Podman, Docker or Orca
 bun x tsc --noEmit # typecheck
-./build.sh         # build the executable into dist/
+./build.sh         # build for this machine, into dist/
+./build.sh --all   # build for every released platform
+./build.sh --check # check that dist/ is up to date (CI uses it)
 ```
 
-On Windows, build it with Bun directly:
-
-```powershell
-bun build --compile --target bun-windows-x64 --outfile dist\orca-box-windows-x64.exe src\main.ts
-```
+The tests use a mock container engine and a mock Orca daemon, so they need
+neither Podman nor Docker nor Orca installed.
 
 The build produces a **single self-contained executable**: the Containerfile,
 the skill-sync script and the browser wrapper are embedded at compile
 time, so installing it is one file in your own space, with nothing else
 to install alongside it.
 
-`./build.sh --all` builds every released platform, from either Linux or
-macOS: Linux (glibc and musl, x64 and arm64) and macOS (x64 and arm64).
+`./build.sh --all` runs on Linux or macOS and cross-compiles every released
+platform: Linux (glibc and musl, x64 and arm64), macOS (x64 and arm64) and
+Windows (x64).
 
-## Development
+On Windows, where `build.sh` doesn't run, build it with Bun directly
+(the `--define` bakes in the version; without it the program says
+`0.0.0-dev`):
 
-```sh
-bun install
-bun test           # the test suite; it needs no Podman, Docker or Orca
-bun x tsc --noEmit # typecheck
-./build.sh         # build for this machine
-./build.sh --all   # build for every released platform
+```powershell
+$v = (Get-Content VERSION).Trim()
+bun build --compile --target bun-windows-x64 --define "ORCA_BOX_VERSION=`"$v`"" --outfile dist\orca-box-windows-x64.exe src\main.ts
 ```
-
-The tests use a mock container engine and a mock Orca daemon, so they need
-neither Podman nor Docker nor Orca installed.
 
 ## License
 
