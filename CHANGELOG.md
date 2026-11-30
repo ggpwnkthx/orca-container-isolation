@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.3]
+
 ### Fixed
 - Nested containers, tried for real in a 1.8.2 box, needed more:
   - the inner containers share the box's UTS namespace, because the
