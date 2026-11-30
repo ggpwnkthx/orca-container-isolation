@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.8.4]
+
 ### Fixed
 - A box with nested containers goes idle after testcontainers has run in
   it. Podman 4.3 leaves the `conmon` of an exec session behind for good
