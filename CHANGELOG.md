@@ -7,6 +7,15 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Windows and musl (Alpine) copies update themselves. The updater asked
+  the release for `orca-box-windows-x64` and `orca-box-linux-x64`, but the
+  release publishes `orca-box-windows-x64.exe` and
+  `orca-box-linux-x64-musl`, so a Windows copy found nothing and a musl
+  copy downloaded the glibc build, which cannot run there. Both have to
+  be updated by hand once, to this version.
+- The README says that the musl builds need `libstdc++` and `libgcc`.
+
 ## [1.8.4]
 
 ### Fixed

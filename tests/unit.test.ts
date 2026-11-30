@@ -19,7 +19,7 @@ import { findGh } from "../src/lib/gh.ts";
 import { hasSubidRange, orcaCommandPrefix, quoteCommandPath } from "../src/lib/setup.ts";
 import { BoxLock } from "../src/lib/box.ts";
 import { macAssetNames } from "../src/lib/macapp.ts";
-import { isMac, isWindows, programAsset, programAssetUrl } from "../src/lib/platform.ts";
+import { isMac, isMusl, isWindows, programAsset, programAssetUrl } from "../src/lib/platform.ts";
 import { containerPath } from "../src/lib/hostpath.ts";
 
 const MOCKS = join(import.meta.dir, "mocks");
@@ -886,11 +886,25 @@ describe("the platforms", () => {
     if (isMac()) {
       expect(asset).toMatch(/^orca-box-darwin-(x64|arm64)$/);
     } else if (isWindows()) {
-      expect(asset).toMatch(/^orca-box-windows-x64$/);
+      expect(asset).toMatch(/^orca-box-windows-x64\.exe$/);
     } else {
-      expect(asset).toMatch(/^orca-box-linux-(x64|arm64)$/);
+      expect(asset).toMatch(/^orca-box-linux-(x64|arm64)(-musl)?$/);
     }
     expect(programAssetUrl()).toContain(asset);
+  });
+
+  test("the release asset is one the release publishes", () => {
+    // The updater downloads this name and looks it up in SHA256SUMS: it
+    // has to be one of the files build.sh makes.
+    const build = readFileSync(join(import.meta.dir, "..", "build.sh"), "utf8");
+    const published = new Set(build.match(/orca-box-[a-z]+-[a-z0-9]+(-musl)?(\.exe)?(?=["\s])/g) ?? []);
+    expect(published.has("orca-box-windows-x64.exe")).toBe(true);
+    expect(published.has(programAsset())).toBe(true);
+  });
+
+  test("musl is told by the program's own loader", () => {
+    expect(isMusl("7f00-7f01 r-xp 0 08:01 1 /lib/ld-musl-x86_64.so.1\n")).toBe(true);
+    expect(isMusl("7f00-7f01 r-xp 0 08:01 1 /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n")).toBe(false);
   });
 
   test("the Orca app asset is one for this platform", () => {

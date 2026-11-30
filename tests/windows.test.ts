@@ -44,7 +44,8 @@ describe("on Windows", () => {
   test("the release asset is the Windows one", () => {
     pretendWindows();
     const asset = programAsset();
-    expect(asset).toMatch(/^orca-box-windows-(x64|arm64)$/);
+    // The release's Windows program keeps its .exe.
+    expect(asset).toBe("orca-box-windows-x64.exe");
   });
 
   test("the Orca app comes as an installer", () => {

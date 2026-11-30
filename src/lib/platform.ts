@@ -1,12 +1,13 @@
 /**
  * What platform are we on?
  *
- * orca-box runs on Linux and on macOS. Most of it is the same on both; the
- * parts that differ -- the Orca app, the application-menu entry, the daily
- * update, the file lock, the container flags -- ask this module instead of
- * scattering `process.platform` checks around.
+ * orca-box runs on Linux, macOS and Windows. Most of it is the same on
+ * all of them; the parts that differ -- the Orca app, the
+ * application-menu entry, the release asset, the container flags -- ask
+ * this module instead of scattering `process.platform` checks around.
  */
 
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -90,9 +91,34 @@ export function assetOsName(): string {
   return isWindows() ? "windows" : osName();
 }
 
-/** The name of this program's release asset for this machine. */
+/**
+ * Is this program running on musl (Alpine) rather than glibc?
+ *
+ * Its own dynamic loader says: the musl build is loaded by ld-musl. A
+ * musl loader on the disk says nothing, because glibc systems can have
+ * one installed too.
+ */
+export function isMusl(maps?: string): boolean {
+  if (maps === undefined) {
+    if (!isLinux()) return false;
+    try {
+      maps = readFileSync("/proc/self/maps", "utf8");
+    } catch {
+      return false;
+    }
+  }
+  return maps.includes("/ld-musl-");
+}
+
+/**
+ * The name of this program's release asset for this machine, as the
+ * release spells it: orca-box-linux-x64, orca-box-linux-x64-musl,
+ * orca-box-darwin-arm64, orca-box-windows-x64.exe.
+ */
 export function programAsset(): string {
-  return `orca-box-${assetOsName()}-${archTag()}`;
+  const name = `orca-box-${assetOsName()}-${archTag()}`;
+  if (isWindows()) return `${name}.exe`;
+  return isMusl() ? `${name}-musl` : name;
 }
 
 /** Where this program's release asset is downloaded from. */

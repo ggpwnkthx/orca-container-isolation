@@ -39,6 +39,8 @@ curl -fsSL https://github.com/ggpwnkthx/orca-container-isolation/releases/latest
 
 **Linux (x64, musl — Alpine)**
 
+The musl builds need Alpine's C++ runtime first: `apk add libstdc++ libgcc`.
+
 ```sh
 curl -fsSL https://github.com/ggpwnkthx/orca-container-isolation/releases/latest/download/orca-box-linux-x64-musl -o /tmp/orca-box && chmod +x /tmp/orca-box && /tmp/orca-box
 ```
@@ -340,8 +342,11 @@ are reported, never fatal.
 
 Two things differ by distribution, and both are handled:
 
-- **glibc or musl.** The installer picks the matching build, so Alpine
-  works as well as Debian, Ubuntu, Fedora, Arch and openSUSE.
+- **glibc or musl.** You pick the build when you download it, and
+  updates keep to the same kind: orca-box tells which it is by its own
+  dynamic loader. So Alpine works as well as Debian, Ubuntu, Fedora,
+  Arch and openSUSE; the musl builds need `libstdc++` and `libgcc`
+  (`apk add libstdc++ libgcc`).
 - **SELinux or AppArmor.** On SELinux systems (Fedora, Bazzite) the
   bind mounts get the `z` option so the container can read them; on
   AppArmor systems (Debian, Ubuntu) it isn't needed and isn't added.
