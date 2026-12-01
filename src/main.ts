@@ -25,10 +25,11 @@ import { die, plain, say, setQuiet } from "./lib/output.ts";
 
 const USAGE: Partial<Record<CommandName, string>> = {
   help: `orca-box — run a coding agent inside a container dedicated to the current
-Orca worktree, using Podman or Docker (whichever orca-box setup found). The
-container is created on first launch, reused by every later agent in the
-same worktree, and deletes itself after ORCA_BOX_IDLE_SECONDS (default 120)
-with nothing running in it.
+Orca worktree, using Podman or Docker (whichever orca-box setup found). Each
+agent has an image of its own, made from a shared base image, and the
+container is created on first launch, reused by later launches of that agent
+in the same worktree, and deletes itself after ORCA_BOX_IDLE_SECONDS
+(default 120) with nothing running in it.
 
   orca-box <agent> [args...]   run an agent (claude, codex, pi, bash, ...)
   orca-box setup               install or update orca-box and set up Orca
@@ -82,14 +83,16 @@ orca.worktree label, never your other containers.
 `,
   login: `orca-box login — sign in to Claude Code, Codex and pi once, for every box.
 
-  orca-box login            open a shell; run \`claude\` (/login),
-                            \`codex login\`, \`pi\` (/login), then \`exit\`
-  orca-box login claude     start one agent directly to sign in
+  orca-box login                open a shell in the shared base image
+  orca-box login claude         start Claude Code, to sign in
+  orca-box login codex login    sign in to Codex
+  orca-box login pi             start pi, to sign in
 
-Logins are saved in the shared home volume that every orca-box container
-mounts. This one-off container uses the host network so browser logins that
-call back to localhost (e.g. Codex on port 1455) work; your workspace boxes
-keep their own isolated network.
+Each agent runs in its own image, so the sign-in is done in that agent's
+image. Logins are saved in the shared home volume that every orca-box
+container mounts. This one-off container uses the host network so browser
+logins that call back to localhost (e.g. Codex on port 1455) work; your
+workspace boxes keep their own isolated network.
 `,
   "configure-orca": `orca-box configure-orca — point Orca's built-in Claude Code, Codex and pi
 agents at orca-box, so launching them from Orca runs them in a box.
@@ -138,8 +141,8 @@ Releases page (ORCA_BOX_SOURCE_URL to use another copy).
 
   orca-box update             update orca-box, keeping your settings
   orca-box update --check     only say whether an update is available
-  orca-box update --agents    also rebuild the agent image with the latest
-                              Claude Code, Codex and pi
+  orca-box update --agents    also rebuild the shared base image, so the
+                              agents get the newest Claude Code, Codex and pi
   orca-box update --orca      also update the Orca app
   orca-box update --restart   afterwards, remove running boxes so they use the
                               update right away (stops agents running in them);

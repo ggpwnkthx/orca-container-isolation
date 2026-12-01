@@ -8,12 +8,22 @@
  */
 
 import containerfileText from "../../container/Containerfile" with { type: "text" };
+import harnessText from "../../container/HarnessContainerfile" with { type: "text" };
 import skillSyncText from "../../container/skill-sync.sh" with { type: "text" };
 import chromiumText from "../../container/chromium.sh" with { type: "text" };
 
-/** The Containerfile the agent image is built from. */
+/** The Containerfile the base agent image is built from. */
 export function containerfile(): string {
   return containerfileText;
+}
+
+/**
+ * The Containerfile the harness images are built from.
+ *
+ * It has one stage per agent: the base image, plus that one agent.
+ */
+export function harnessContainerfile(): string {
+  return harnessText;
 }
 
 /**

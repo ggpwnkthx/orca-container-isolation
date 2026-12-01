@@ -2,7 +2,7 @@
 
 Run [Claude Code](https://claude.com/claude-code), [Codex](https://openai.com/codex)
 and [pi](https://github.com/earendil-works/pi-coding-agent) from
-[Orca](https://orca.dev) inside a separate container per workspace, so agents
+[Orca](https://orca.dev) inside a separate container per agent and workspace, so agents
 run without permission prompts and without reaching the rest of your machine.
 
 ## Install
@@ -181,8 +181,8 @@ There is one command, with subcommands:
 
 | Command | What it does |
 | --- | --- |
-| `orca-box AGENT [ARGS]` | run an agent in the current workspace's box |
-| `orca-box login` | sign in to the agents once, for every box |
+| `orca-box AGENT [ARGS]` | run an agent in the current workspace's box, in that agent's own image |
+| `orca-box login <agent> [args...]` | sign in using the shared home volume, e.g. `orca-box login codex login` |
 | `orca-box archive [--all]` | remove boxes now instead of waiting for idle |
 | `orca-box configure-orca` | point Orca's agents at `orca-box` (or `--unset`) |
 | `orca-box install-orca` | install/update the Orca app + menu entry |
@@ -224,8 +224,8 @@ left as it was.
 
 ## How it works
 
-Each Orca workspace gets its own container, built from
-[`container/Containerfile`](container/Containerfile). The container sees:
+Each agent gets its own box in each Orca workspace, in that agent's own
+image (see [The image](#the-image) below). The box sees:
 
 - the worktree, read-write, at the same path as on the host
 - the repo's shared `.git` directory, **read-only by default**; with
@@ -262,18 +262,40 @@ just that folder.
 
 ### The image
 
-The agent image is built on Fedora (`registry.fedoraproject.org/fedora:45`),
-not on the Debian-based `node` image: Fedora is where Podman's maintainers
-ship it first, and a stable Fedora takes new versions as updates, so each
-rebuild (`orca-box update --agents`) brings the newest Podman, Compose,
-Node 24, Chromium and GitHub CLI. The `node` user (UID 1000, home
-`/home/node`) is the same as before.
+There is one base image and one image per agent.
 
-Claude Code, Codex and pi are installed in the image system-wide, along
-with Bun (and `bunx`), yarn, git, ripgrep, fd, jq, Python and a compiler.
-Because they live in the image and not in the shared home volume, the
-agents' own auto-updaters can't change them: rebuild the image to update
-them (`orca-box update --agents`).
+The **base image** is built on Fedora
+(`registry.fedoraproject.org/fedora:45`), not on the Debian-based `node`
+image: Fedora is where Podman's maintainers ship it first, and a stable
+Fedora takes new versions as updates, so each rebuild
+(`orca-box update --agents`) brings the newest Podman, Compose, Node 24,
+Chromium and GitHub CLI. The `node` user (UID 1000, home `/home/node`) is
+the same as before.
+
+Setup builds that base from
+[`container/Containerfile`](container/Containerfile). It has the tools
+every agent has in common: Bun, yarn, Git, Python, a compiler, the
+browser and the nested-container tools.
+
+The **agent images** are made from the base, one agent each, from
+[`container/HarnessContainerfile`](container/HarnessContainerfile). So a
+box running Codex has Claude Code in it, and pi in it, and nothing else:
+the image is a good deal smaller than one with all three in it, and an
+agent cannot reach an agent it was not asked for.
+
+- `orca-box claude`, `orca-box codex` and `orca-box pi` run in the image
+  of that agent. The first one builds it (a minute or so); the later
+  ones use it. Each agent has a box of its own in a workspace, because a
+  box runs one image.
+- Everything else — `orca-box bash`, for one — runs in the base image.
+- `orca-box login claude`, `orca-box login codex login` and
+  `orca-box login pi` sign in, in the image of that agent. A bare
+  `orca-box login` opens a shell in the base.
+
+The agent images say which base they were made from, so `orca-box update
+--agents` (which rebuilds the base) refreshes them: they are built again
+on their next launch, against the new base. Running boxes switch images
+when they are recreated.
 
 ### The browser in the image
 
@@ -282,16 +304,21 @@ are working on: they screenshot it, or drive it with a headless browser
 (the impeccable skill's `shot`, the webapp-testing and browser-automation
 skills).
 
-- **Chromium**, Playwright's build, and only that one: the `chromium`
-  command and Playwright use the same browser. The shared libraries it
-  needs come from Fedora; a browser dropped into an image without them
-  is missing half of itself (`libnspr4.so` and the rest), and cannot
-  start.
+- **Chromium Headless Shell** is the only bundled browser executable, and
+  there is only one of it: the build fails if a second browser finds its
+  way into the image. The `chromium` wrapper and the default headless
+  launches from both Node and Python Playwright use it. Headed Chromium
+  needs a Chromium of its own, which the image does not have: the shell
+  has no window to show, and the wrapper drops the switches that ask for
+  one. Workspace agents look for the browsers in `~/.cache/ms-playwright`,
+  in the home folder, so a browser an agent installs survives the box;
+  the one the image brought along is linked in there when the box starts,
+  under the name Playwright looks for.
 - **Playwright**, in Node and in Python, at the same version, so both
   drive the same browser and the image holds one copy of it. The
-  agents look for the browsers in `~/.cache/ms-playwright`, in the home
-  folder, so a browser an agent installs survives the box; the ones the
-  image brought along are linked in there when the box starts.
+  shared libraries the browser needs come from Fedora; a browser dropped
+  into an image without them is missing half of itself (`libnspr4.so` and
+  the rest), and cannot start.
 - **Fonts**, because a page with no font in it is a page of boxes, and a
   screenshot of that tells nobody anything.
 - A **wrapper** at `/usr/local/bin/chromium`, which is what the browser
@@ -303,7 +330,7 @@ skills).
 - `~/.local/bin` on the `PATH`, so a program the user installed once is
   found in every box.
 
-The browser makes the image about a gigabyte bigger, and the first build
+The browser makes the image larger, and the first build
 takes a few minutes longer. Build the image without it by setting
 `ORCA_BOX_BROWSER=0` before the build.
 

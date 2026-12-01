@@ -24,7 +24,7 @@
  *                   stays, "end" if it ends the box
  */
 
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const log = process.env.FAKE_LOG ?? "/tmp/fake-podman.log";
 try {
@@ -74,10 +74,29 @@ function made(): boolean {
   }
 }
 
+// The image the engine has: it is there once it has been built.
+const builtMarker = `${log}.built`;
+const built = existsSync(builtMarker);
+
 // image inspect -f FORMAT IMAGE: the image's labels.
 if (args[0] === "image" && args[1] === "inspect") {
-  if (args.join(" ").includes("orca.nested")) console.log(process.env.FAKE_IMAGE_NESTED ?? "1");
+  const asked = args.join(" ");
+  const missing = process.env.FAKE_IMAGE_MISSING === "1" && !built;
+  if (asked.includes("orca.role") && !missing) console.log(process.env.FAKE_IMAGE_ROLE ?? "base");
+  if (asked.includes("{{.Id}}") && !missing) console.log("test-base-id");
+  if (asked.includes("orca.base")) console.log(process.env.FAKE_IMAGE_BASE ?? "test-base-id");
+  if (asked.includes("orca.nested")) console.log(process.env.FAKE_IMAGE_NESTED ?? "1");
+  if (asked.includes("orca.browser")) console.log(process.env.FAKE_IMAGE_BROWSER ?? "1");
   process.exit(0);
+}
+
+// build: the image is there afterwards.
+if (args[0] === "build") {
+  try {
+    writeFileSync(builtMarker, "1");
+  } catch {
+    // The marker is for the tests; the build itself is not the point.
+  }
 }
 
 switch (args[0]) {

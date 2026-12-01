@@ -25,7 +25,6 @@ import { appPaths, installOrcaApp, removeApp } from "./app.ts";
 import { findWindowsOrca } from "./windowsapp.ts";
 import {
   boxIds,
-  buildImage,
   engineBinary,
   engineMode,
   imageLabel,
@@ -39,7 +38,8 @@ import {
   removeBox,
   spawnProgram,
 } from "./engine.ts";
-import { containerfile, chromiumWrapper } from "../assets/skill-sync.ts";
+import { buildBaseImage, HARNESSES, harnessImage } from "./images.ts";
+import { containerfile, chromiumWrapper, harnessContainerfile } from "../assets/skill-sync.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
 import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
@@ -233,7 +233,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
       removeBox(id);
     }
     say(`Removing image ${setting("ORCA_BOX_IMAGE")}`);
-    spawnProgram(engineBinary(), ["rmi", "-f", setting("ORCA_BOX_IMAGE")], {
+    spawnProgram(engineBinary(), ["rmi", "-f", ...HARNESSES.map(harnessImage), setting("ORCA_BOX_IMAGE")], {
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -281,7 +281,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
 
 /** Install orca-box: the commands, the image and Orca's settings. */
 export async function setup(options: SetupOptions): Promise<void> {
-  const { data, bin, program, containerfile: containerfilePath, chromium: chromiumPath } = paths();
+  const { data, bin, program, containerfile: containerfilePath, harnessContainerfile: harnessPath, chromium: chromiumPath } = paths();
 
   // --- checks -------------------------------------------------------------
   if (process.getuid?.() === 0) {
@@ -395,6 +395,7 @@ export async function setup(options: SetupOptions): Promise<void> {
       bin,
       program,
       containerfile: containerfilePath,
+      harnessContainerfile: harnessPath,
       chromium: chromiumPath,
     },
     currentProgram(),
@@ -447,13 +448,18 @@ export async function setup(options: SetupOptions): Promise<void> {
     const update = options.mode === "update";
     say(
       update
-        ? `Rebuilding ${setting("ORCA_BOX_IMAGE")} with the latest agent versions`
+        ? `Rebuilding ${setting("ORCA_BOX_IMAGE")} as the shared base image`
         : `Building ${setting("ORCA_BOX_IMAGE")} (first build takes a few minutes)`,
     );
+    // The agents have an image of their own, made from this one: they
+    // are built when they are first needed, and again when the base is
+    // built again.
+    //
     // A box keeps the image it was made with for as long as it runs, and
     // one with an agent in it never goes idle: so the boxes go, unless
     // they are to be kept (the background update keeps them).
-    const boxes = buildImage(data, update) ? boxIds() : [];
+    if (!buildBaseImage(update)) die("could not build the shared base image");
+    const boxes = boxIds();
     if (boxes.length > 0 && !options.keepBoxes) {
       say(`Removing ${boxes.length} running box(es) so new launches use the new image`);
       removeAllBoxes();
@@ -550,6 +556,8 @@ export function installFiles(target: Paths, source: string): void {
   removeLegacyCommands(target.bin);
   installCommand(target.bin, target.program);
   writeFileSync(target.containerfile, containerfile());
+  // The recipe for the harness images: the base image, plus one agent.
+  writeFileSync(target.harnessContainerfile, harnessContainerfile());
   // The Containerfile copies this into the image: the browser is started
   // through it, because the box has no capabilities for Chromium's own
   // sandbox.
@@ -703,9 +711,8 @@ function printSummary(
   plain();
   plain(" 1. " + appStep(options, app.dest, runningFrom));
   plain();
-  plain(" 2. Sign in once (logins are shared by every box):");
-  plain(`      ${cmd} login`);
-  plain("    then inside: claude (/login), codex login, pi (/login), exit");
+  plain(" 2. Sign in once per agent (the logins are shared by every box):");
+  plain(`      ${cmd} login claude     (/login)\n      ${cmd} login codex login\n      ${cmd} login pi         (/login)`);
   plain();
   plain(" 3. " + settingsStep(options, orcaDone, cmd));
   plain();
@@ -714,7 +721,7 @@ function printSummary(
   plain("    (boxes also delete themselves after 2 minutes with nothing running).");
   plain();
   plain(" orca-box updates itself, checking at most once an hour; run");
-  plain(` ${cmd} update --agents --orca to refresh the agent image and Orca too.`);
+  plain(` ${cmd} update --agents --orca to refresh the agent images and Orca too.`);
 }
 
 /**

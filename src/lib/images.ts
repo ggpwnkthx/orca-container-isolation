@@ -1,0 +1,202 @@
+/**
+ * The images the boxes run in.
+ *
+ * There is one base image: the tools every agent has in common -- Node,
+ * Bun, Git, the browser, and so on. And there is one image per harness
+ * on top of it: the base, plus that one agent, and nothing else. So a
+ * box running Codex has no Claude Code in it, and the image is a good
+ * deal smaller than one with all three in it.
+ *
+ * The harness images are built when they are first needed, and again
+ * when the base image changes: each one says which base it was made
+ * from (the label orca.base), and a base with a new id means the
+ * harness image is out of date.
+ *
+ * Everything else -- the containers, the engine -- is in engine.ts.
+ */
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { containerfile, chromiumWrapper, harnessContainerfile } from "../assets/skill-sync.ts";
+import { setting } from "./config.ts";
+import { buildImage, engineBinary, runCapturedQuiet } from "./engine.ts";
+import { die, say, warn } from "./output.ts";
+import { VERSION } from "./version.ts";
+
+/** The harnesses that have an image of their own. */
+export const HARNESSES = ["claude", "codex", "pi"] as const;
+
+export type Harness = (typeof HARNESSES)[number];
+
+/** Is this command a harness, with an image of its own? */
+export function isHarness(command: string | undefined): command is Harness {
+  return !!command && (HARNESSES as readonly string[]).includes(command);
+}
+
+/**
+ * The image of a harness: the base image's name, with the harness's tag.
+ *
+ * "localhost/orca-agents:latest" becomes "localhost/orca-agents:latest-claude",
+ * and an image without a tag becomes "localhost/orca-agents:claude".
+ */
+export function harnessImage(harness: Harness): string {
+  const base = setting("ORCA_BOX_IMAGE");
+  const tagged = base.lastIndexOf(":") > base.lastIndexOf("/");
+  return `${base}${tagged ? "-" : ":"}${harness}`;
+}
+
+/** The base image's name. */
+export function baseImage(): string {
+  return setting("ORCA_BOX_IMAGE");
+}
+
+/** A label of an image, quietly: "" when the image or the label isn't there. */
+function label(image: string, name: string): string {
+  return runCapturedQuiet(engineBinary(), [
+    "image",
+    "inspect",
+    "-f",
+    `{{index .Config.Labels "${name}"}}`,
+    image,
+  ]).trim();
+}
+
+/** The id of an image, or "" when the engine has no such image. */
+function id(image: string): string {
+  return runCapturedQuiet(engineBinary(), ["image", "inspect", "-f", "{{.Id}}", image]).trim();
+}
+
+/** What the base image is. */
+type BaseState = "base" | "old" | "custom" | "missing";
+
+function baseState(image: string): BaseState {
+  if (label(image, "orca.role") === "base") return "base";
+  // An image orca-box built before the harnesses were split has the
+  // version label, but not the role label.
+  if (label(image, "orca.version")) return "old";
+  // An image the user made themselves is theirs: it is left alone.
+  return id(image) ? "custom" : "missing";
+}
+
+/**
+ * A folder with the image recipes in it, to build from.
+ *
+ * The recipes are embedded in the program, so the build needs nothing
+ * from the disk but a folder of its own.
+ */
+function imageContext(recipe: "base" | "harness"): string {
+  const dir = mkdtempSync(join(tmpdir(), "orca-image-"));
+  if (recipe === "base") {
+    writeFileSync(join(dir, "Containerfile"), containerfile());
+    // The Containerfile copies this into the image.
+    writeFileSync(join(dir, "chromium.sh"), chromiumWrapper());
+  } else {
+    writeFileSync(join(dir, "HarnessContainerfile"), harnessContainerfile());
+  }
+  return dir;
+}
+
+/** Build the base image. False when the build failed. */
+export function buildBaseImage(update = false): boolean {
+  const dir = imageContext("base");
+  try {
+    return buildImage(dir, update);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Build the image of a harness: the base image, plus that one agent.
+ *
+ * False when the build failed.
+ */
+export function buildHarnessImage(harness: Harness, base: string): boolean {
+  const baseId = id(base);
+  if (!baseId) {
+    warn(`the base image ${base} is not there, so the ${harness} image cannot be built`);
+    return false;
+  }
+  const dir = imageContext("harness");
+  try {
+    const args = [
+      "build",
+      // The stage of this agent in the Containerfile.
+      "--target",
+      harness,
+      "--build-arg",
+      `BASE_IMAGE=${base}`,
+      "--label",
+      `orca.harness=${harness}`,
+      // Which base this image was made from: when the base is built
+      // again, its id changes, and this image is out of date.
+      "--label",
+      `orca.base=${baseId}`,
+      "--label",
+      `orca.version=${VERSION}`,
+      "-t",
+      harnessImage(harness),
+      "-f",
+      join(dir, "HarnessContainerfile"),
+      dir,
+    ];
+    const proc = Bun.spawnSync([engineBinary(), ...args], {
+      stdout: "inherit",
+      stderr: "inherit",
+      stdin: "inherit",
+    });
+    if (proc.exitCode !== 0) {
+      warn(`the ${harness} image could not be built; see the errors above`);
+      return false;
+    }
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The base image, built when it isn't there.
+ *
+ * An image orca-box built before the harnesses were split (all three
+ * agents in one image) is built again, so the agents can be had one at a
+ * time. An image the user made themselves is left alone: it is theirs,
+ * and the harness images are built on top of it.
+ */
+export function ensureBaseImage(): string {
+  const base = baseImage();
+  const state = baseState(base);
+  if (state === "base" || state === "custom") return base;
+  if (state === "old") {
+    say("The agent image was made before the agents were split; building it again");
+  }
+  if (!buildBaseImage(false)) die("could not build the shared base image");
+  return base;
+}
+
+/**
+ * The image of a harness, built when it isn't there or is out of date.
+ *
+ * The harness image says which base it was made from (the label
+ * orca.base). A base that has been built again has a new id, and the
+ * harness image is built again on top of it.
+ */
+export function ensureHarnessImage(harness: Harness, base: string): string {
+  const image = harnessImage(harness);
+  const baseId = id(base);
+  if (baseId && label(image, "orca.base") === baseId) return image;
+  say(`Building the ${harness} image (the first time takes a minute)`);
+  if (!buildHarnessImage(harness, base)) die(`could not build the ${harness} image`);
+  return image;
+}
+
+/**
+ * The image a command runs in: the harness's own image when the command
+ * is a harness, and the base image for everything else.
+ */
+export function launchImage(command: string | undefined): string {
+  const base = ensureBaseImage();
+  if (!isHarness(command)) return base;
+  return ensureHarnessImage(command, base);
+}

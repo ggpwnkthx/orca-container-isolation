@@ -1,5 +1,9 @@
-# Image shared by every per-worktree agent container.
-# Built by orca-box as localhost/orca-agents:latest (orca-box setup --update to refresh).
+# The base image: everything the agents have in common.
+#
+# Built by orca-box as localhost/orca-agents:latest (orca-box setup --update
+# to refresh). The agents themselves are not in here: each one has an image
+# of its own, made from this one (see HarnessContainerfile), so a box
+# running Codex has no Claude Code in it.
 #
 # Fedora, not Debian: Podman's own maintainers ship it in Fedora first,
 # and a stable Fedora takes new versions as updates. So every rebuild
@@ -35,62 +39,11 @@ RUN set -eux; \
 # orca-box maps your host user onto it.
 RUN useradd --uid 1000 --user-group --create-home --shell /bin/bash node
 
-# Claude Code, Codex and pi, installed system-wide so the shared $HOME volume
-# doesn't hide them. Rebuild the image to update (auto-updaters can't write here).
-#
-# Codex comes from npm: its package is the native build for the
-# machine's architecture, with nothing else resolved alongside it and no
-# install script.
-# yarn comes from npm too: Fedora's yarnpkg is the same yarn at 74 MB.
-# So does Bun, which Fedora doesn't package: Bun's own npm package picks
-# the build for the machine's architecture, and its install script puts
-# that native binary in place of the package's stub (bunx is the same
-# file).
-RUN npm install -g --ignore-scripts yarn @openai/codex \
+RUN npm install -g --ignore-scripts yarn \
  && npm install -g bun \
  && bun --version \
- && codex --version \
  && npm cache clean --force \
  && rm -rf /root/.npm
-
-# Claude Code is its native build, from the channel Anthropic's own
-# installer uses, not the npm package. The npm package only works if
-# npm runs its install script, which swaps a stub for that same native
-# build, and npm is moving to not running install scripts unless told
-# to. The binary is checked against the SHA-256 in the release's
-# manifest. The installer's "claude install" step is skipped: it sets
-# up a launcher in the home folder, which is a volume here.
-# Claude Code names its builds as Node names architectures (x64, arm64).
-RUN set -eux; \
-    release=https://downloads.claude.ai/claude-code-releases; \
-    version="$(curl -fsSL "$release/latest")"; \
-    platform="linux-$(node -p process.arch)"; \
-    checksum="$(curl -fsSL "$release/$version/manifest.json" \
-      | jq -er --arg p "$platform" '.platforms[$p].checksum')"; \
-    curl -fsSLo /usr/local/bin/claude "$release/$version/$platform/claude"; \
-    echo "$checksum  /usr/local/bin/claude" | sha256sum -c -; \
-    chmod 755 /usr/local/bin/claude; \
-    claude --version
-
-# pi is its own standalone build from pi's GitHub release, not the npm
-# package. Like Claude Code it carries its own runtime, so it doesn't
-# depend on the image's Node. And it is one file built from a lockfile,
-# not whatever versions of its many dependencies npm resolves on the
-# day: a broken new release of one of them can't break the image build.
-# The tarball is checked against the SHA256SUMS of the same release.
-# pi names its builds as Node names architectures (x64, arm64), so the
-# image's Node says which one to fetch.
-RUN set -eux; \
-    tarball="pi-linux-$(node -p process.arch).tar.gz"; \
-    release=https://github.com/earendil-works/pi/releases/latest/download; \
-    cd /tmp; \
-    curl -fsSLO "$release/$tarball"; \
-    curl -fsSLO "$release/SHA256SUMS"; \
-    grep " $tarball\$" SHA256SUMS | sha256sum -c -; \
-    tar -xzf "$tarball" -C /opt; \
-    rm -f "$tarball" SHA256SUMS; \
-    ln -s /opt/pi/pi /usr/local/bin/pi; \
-    pi --version
 
 # The browser.
 #
@@ -98,9 +51,10 @@ RUN set -eux; \
 # or drive it with a headless browser. So the image has a browser in it.
 #
 # There is one Chromium, Playwright's, and the chromium command below
-# is that one too. Fedora's own chromium package would be a second copy,
-# and it brings Mesa's GPU drivers and LLVM, which a browser with no
-# display has no use for: together about 700 MB.
+# is that one too: the headless shell, which is the only browser in the
+# image. Fedora's own chromium package would be a second copy, and it
+# brings Mesa's GPU drivers and LLVM, which a browser with no display has
+# no use for: together about 700 MB.
 #
 # Playwright's Chromium needs shared libraries -- nspr, nss and the
 # rest -- which are installed here from Fedora. Without them the
@@ -193,12 +147,6 @@ RUN set -eux; \
 COPY chromium.sh /usr/local/bin/chromium
 RUN chmod 755 /usr/local/bin/chromium
 
-# The Playwright browsers are found in the home folder, which is a
-# volume: a browser an agent installs there survives the box being
-# thrown away and made again. The browsers the image brought along are
-# linked in there when the box starts, so both are found.
-ENV PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright
-
 # Containers inside the box (ORCA_BOX_NESTED=1): a rootless Podman of
 # the box's own, with the docker command, docker compose and
 # docker-compose talking to it. Fedora carries the newest Podman and
@@ -249,7 +197,9 @@ RUN set -eux; \
 ARG ORCA_BOX_VERSION=dev
 ENV ORCA_BOX_IMAGE_VERSION=$ORCA_BOX_VERSION
 
-# What the image has in it: the browser, or none.
+# What this image is: the base, and whether it has a browser in it.
+# The harness images say orca.role=harness instead.
+LABEL orca.role=base
 LABEL orca.browser="${ORCA_BOX_BROWSER}"
 ENV DISABLE_AUTOUPDATER=1
 

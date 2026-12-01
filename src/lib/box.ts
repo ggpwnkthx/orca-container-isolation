@@ -34,12 +34,14 @@ import {
   prepareHome,
   removeBox,
   runCaptured,
+  runCapturedQuiet,
   securityArgs,
   spawnEngine,
   spawnProgram,
   userArgs,
   worktreeOf,
 } from "./engine.ts";
+import { isHarness, launchImage } from "./images.ts";
 import { skillSyncScript } from "../assets/skill-sync.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
@@ -437,7 +439,9 @@ export function boxName(worktree: string): string {
  */
 export function boxState(name: string): string {
   try {
-    return runCaptured(engineBinary(), [
+    // Quietly: a box that isn't there yet is the normal case, and the
+    // engine's complaint about it is not the user's problem.
+    return runCapturedQuiet(engineBinary(), [
       "inspect",
       "-f",
       '{{.State.Running}} {{index .Config.Labels "orca.box"}} {{index .Config.Labels "orca.git"}}',
@@ -526,7 +530,7 @@ function canReuseBox(name: string, state: string, token: string): boolean {
  */
 export function boxLabel(name: string, label: string): string {
   try {
-    return runCaptured(engineBinary(), [
+    return runCapturedQuiet(engineBinary(), [
       "inspect",
       "-f",
       `{{index .Config.Labels "${label}"}}`,
@@ -755,7 +759,6 @@ export async function runAgent(args: string[]): Promise<void> {
   }
   const memory = process.env.ORCA_BOX_MEMORY ?? "8g";
   const idleSeconds = Number(setting("ORCA_BOX_IDLE_SECONDS"));
-  const image = setting("ORCA_BOX_IMAGE");
 
   if (args.length === 0) {
     // The bash version prints this without the "error:" prefix.
@@ -764,6 +767,7 @@ export async function runAgent(args: string[]): Promise<void> {
   }
 
   initEngine();
+  const image = launchImage(args[0]);
 
   // Orca runs the agent command in two ways: in a terminal tab
   // (interactive), and in the background for model lists, chat and commit
@@ -853,7 +857,12 @@ export async function runAgent(args: string[]): Promise<void> {
   // The name of the box, and the scratch folder it gets. The scratch
   // folder is in the home volume, so it survives the box being thrown
   // away and made again -- unlike /tmp, which belongs to the box alone.
-  const name = target.worktree ? boxName(target.worktree) : "scratch";
+  //
+  // Each harness has an image of its own, so each has a box of its own:
+  // a box runs one image, and a box made with one image is not the box
+  // for another.
+  const workspace = target.worktree ? boxName(target.worktree) : "scratch";
+  const name = `${workspace}-${isHarness(args[0]) ? args[0] : "base"}`;
   const tmpDir = `/home/node/.tmp/${name}`;
   if (nested) common.push(...nestedArgs(name));
 
@@ -925,6 +934,8 @@ export async function runAgent(args: string[]): Promise<void> {
         ...mounts,
         "-w",
         containerPath(target.worktree),
+        "-e",
+        "PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright",
         "-e",
         `IDLE_SECONDS=${idleSeconds}`,
         "-e",
@@ -1056,7 +1067,7 @@ export async function runAgent(args: string[]): Promise<void> {
       "-e",
       `TMPDIR=${tmpDir}`,
       // A browser the home folder has, for the images that have none.
-      ...homeBrowserEnv(name),
+      ...homeBrowserEnv(name, image),
       name,
       ...agentExecArgs(token, args),
     ],
@@ -1068,17 +1079,22 @@ export async function runAgent(args: string[]): Promise<void> {
 /**
  * The browser in the shared home folder, if there is one.
  *
- * The image has a browser of its own now. But a user (or an agent) can
- * leave one in the home folder too -- the shared volume -- for the
- * images that have none, or for a browser of their own. The agent is
- * told where it is, so it does not have to go looking for it, and the
- * browser tools find it without a path of their own.
+ * The image has a browser of its own, and that is the one the tools
+ * use: there is one browser in a box, and it is the image's. A browser
+ * in the home folder -- the shared volume -- is used only by the images
+ * that have none (ORCA_BOX_BROWSER=0), and then the agent is told where
+ * it is, so it does not have to go looking for it, and the browser tools
+ * find it without a path of their own.
  *
  * The wrapper sets the library path itself, so nothing else is passed
  * to the agent: the libraries it needs are only its own.
  */
-function homeBrowserEnv(name: string): string[] {
+function homeBrowserEnv(name: string, image: string): string[] {
   const env: string[] = [];
+  // The image's browser wins, and it is the one the browser variables
+  // already point at. Only an image that says it has no browser gets
+  // the home folder's one.
+  if (imageLabel(image, "orca.browser") !== "0") return env;
   let found = "";
   try {
     found = runCaptured(engineBinary(), [
@@ -1128,6 +1144,13 @@ export function archive(all: boolean): void {
 
 /** Open a shell in the box, to sign in to the agents. */
 export async function login(args: string[]): Promise<void> {
+  const image = launchImage(args[0]);
+  if (args.length === 0) {
+    // The base image has no agent in it, so a shell there cannot sign
+    // in to one: say how.
+    plain("Sign in with: orca-box login claude | orca-box login codex login | orca-box login pi");
+    plain("This shell is the base image, which has no agent in it.");
+  }
   prepareHome();
   const gh = ghMounts();
   const shm = setting("ORCA_BOX_SHM_SIZE");
@@ -1149,18 +1172,17 @@ export async function login(args: string[]): Promise<void> {
     `TERM=${process.env.TERM ?? "xterm-256color"}`,
     ...gh.mounts,
     ...gh.env,
-    setting("ORCA_BOX_IMAGE"),
   ];
 
   // The host network lets a browser login call back to localhost (Codex
   // listens on port 1455). Some engines don't have it -- Docker Desktop
   // on macOS only with its host-networking option turned on -- so the
   // login box falls back to the ordinary network.
-  let code = await runLogin(common, ["--network=host"], args, gh.vars);
+  let code = await runLogin(image, common, ["--network=host"], args, gh.vars);
   if (code === null) {
     plain("This engine doesn't have the host network; logging in without it.");
     plain("    A browser login that calls back to localhost may not finish.");
-    code = await runLogin(common, [], args, gh.vars);
+    code = await runLogin(image, common, [], args, gh.vars);
   }
   process.exit(code ?? 0);
 }
@@ -1173,6 +1195,7 @@ export async function login(args: string[]): Promise<void> {
  * again without the host network.
  */
 async function runLogin(
+  image: string,
   common: string[],
   extra: string[],
   args: string[],
@@ -1183,6 +1206,7 @@ async function runLogin(
       ...common,
       ...extra,
       "-it",
+      image,
       ...(args.length ? args : ["bash"]),
     ],
     {

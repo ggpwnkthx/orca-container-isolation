@@ -138,6 +138,8 @@ function run(args: string[], env: Record<string, string> = {}): {
   const envLog = join(work, "engine-env.log");
   writeFileSync(log, "");
   writeFileSync(envLog, "");
+  // The mock engine remembers what it has built, in a file of its own.
+  rmSync(`${log}.built`, { force: true });
   const path = `${bin}${delimiter}${process.env.PATH ?? ""}`;
   const proc = Bun.spawnSync(
     [process.execPath, join(import.meta.dir, "..", "src", "main.ts"), ...args],
@@ -183,6 +185,25 @@ describe("the agent image", () => {
     expect(text).toContain("nodejs24-full-i18n");
     expect(text).toContain("new Intl.Segmenter(");
     expect(text).toContain("useradd --uid 1000");
+    // Bun, with its install script, which puts the native binary in place.
+    expect(text).toMatch(/npm install -g bun\b/);
+    // The image says what it is: the base, the harnesses are built on it.
+    expect(text).toContain("LABEL orca.role=base");
+  });
+
+  test("the harnesses have an image of their own", async () => {
+    const { harnessContainerfile } = await import("../src/assets/skill-sync.ts");
+    const text = harnessContainerfile();
+    // One stage per agent, each one on top of the base image.
+    expect(text).toContain("ARG BASE_IMAGE");
+    expect(text).toContain("FROM ${BASE_IMAGE} AS claude");
+    expect(text).toContain("FROM ${BASE_IMAGE} AS codex");
+    expect(text).toContain("FROM ${BASE_IMAGE} AS pi");
+    // The agents are not in the base image: they are only here.
+    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    expect(containerfile()).not.toContain("@openai/codex");
+    expect(containerfile()).not.toContain("downloads.claude.ai");
+    expect(containerfile()).not.toContain("earendil-works/pi");
     // Claude Code is its native build, checked against its release's manifest.
     expect(text).toContain("https://downloads.claude.ai/claude-code-releases");
     expect(text).toContain('echo "$checksum  /usr/local/bin/claude" | sha256sum -c -');
@@ -193,8 +214,6 @@ describe("the agent image", () => {
     expect(text).toContain('grep " $tarball\\$" SHA256SUMS | sha256sum -c -');
     expect(text).toContain("ln -s /opt/pi/pi /usr/local/bin/pi");
     expect(text).not.toContain("pi-coding-agent");
-    // Bun, with its install script, which puts the native binary in place.
-    expect(text).toMatch(/npm install -g bun\b/);
   });
 
   test("Podman for nested containers is only in the image when asked for", async () => {
@@ -247,7 +266,7 @@ describe("the agent image", () => {
     expect(text).toContain('node "$root/playwright/cli.js" install --only-shell chromium');
     // The agents look for the browsers in the home folder, which is a
     // volume: a browser an agent installs there survives the box.
-    expect(text).toContain("PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright");
+    expect(text).toContain("PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright");
     // The browser tools look for these.
     expect(text).toContain("IMPECCABLE_BROWSER=");
     expect(text).toContain("CHROME_PATH=");
@@ -296,6 +315,38 @@ describe("the agent image", () => {
     expect(script).toContain(".pi/agent/skills");
     // A bash heredoc's body has no trailing newline; match that exactly.
     expect(script.endsWith("\n")).toBe(false);
+  });
+});
+
+describe("the images", () => {
+  test("a harness image is the base image with the harness's tag", async () => {
+    const { harnessImage } = await import("../src/lib/images.ts");
+    const before = process.env.ORCA_BOX_IMAGE;
+    try {
+      process.env.ORCA_BOX_IMAGE = "localhost/orca-agents:latest";
+      expect(harnessImage("claude")).toBe("localhost/orca-agents:latest-claude");
+      // An image without a tag gets one.
+      process.env.ORCA_BOX_IMAGE = "localhost/orca-agents";
+      expect(harnessImage("codex")).toBe("localhost/orca-agents:codex");
+      // A port in the name is not a tag.
+      process.env.ORCA_BOX_IMAGE = "localhost:5000/orca";
+      expect(harnessImage("pi")).toBe("localhost:5000/orca:pi");
+    } finally {
+      if (before === undefined) delete process.env.ORCA_BOX_IMAGE;
+      else process.env.ORCA_BOX_IMAGE = before;
+    }
+  });
+
+  test("only the agents have an image of their own", async () => {
+    const { isHarness, HARNESSES } = await import("../src/lib/images.ts");
+    expect([...HARNESSES]).toEqual(["claude", "codex", "pi"]);
+    expect(isHarness("claude")).toBe(true);
+    expect(isHarness("codex")).toBe(true);
+    expect(isHarness("pi")).toBe(true);
+    // Everything else runs in the base image.
+    expect(isHarness("bash")).toBe(false);
+    expect(isHarness("")).toBe(false);
+    expect(isHarness(undefined)).toBe(false);
   });
 });
 
@@ -456,6 +507,38 @@ describe("running a box", () => {
     const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain("PODMAN exec -i");
     expect(engineLog(result)).toContain(worktreePath());
+  });
+
+  test("each agent runs in an image of its own", () => {
+    const claude = run(["claude"], { FAKE_EXISTING: "0" });
+    expect(claude.log).toContain("localhost/orca-agents:latest-claude");
+    // The box is named after the agent too: a box runs one image, so the
+    // agents do not fight over one.
+    expect(claude.log).toMatch(/--name orca-[a-z0-9-]+-claude /);
+    const codex = run(["codex"], { FAKE_EXISTING: "0" });
+    expect(codex.log).toContain("localhost/orca-agents:latest-codex");
+    expect(codex.log).toMatch(/--name orca-[a-z0-9-]+-codex /);
+    // Everything else runs in the base image, which has no agent in it.
+    const bash = run(["bash"], { FAKE_EXISTING: "0" });
+    expect(bash.log).toContain("localhost/orca-agents:latest ");
+    expect(bash.log).not.toContain("localhost/orca-agents:latest-");
+  });
+
+  test("the harness image is built when it isn't there", () => {
+    // The image says which base it was made from: a base that has been
+    // built again has a new id, and the harness image is built again.
+    const result = run(["claude"], { FAKE_EXISTING: "0", FAKE_IMAGE_BASE: "an-older-base" });
+    expect(result.log).toContain("PODMAN build --target claude");
+    expect(result.log).toContain("--build-arg BASE_IMAGE=localhost/orca-agents:latest");
+    expect(result.log).toContain("-t localhost/orca-agents:latest-claude");
+    expect(result.code).toBe(0);
+  });
+
+  test("the base image is built when it isn't there", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0", FAKE_IMAGE_MISSING: "1" });
+    expect(result.log).toContain("PODMAN build");
+    expect(result.log).toContain("-t localhost/orca-agents:latest");
+    expect(result.code).toBe(0);
   });
 
   test("an existing box is reused, not recreated", () => {

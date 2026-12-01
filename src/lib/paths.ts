@@ -19,6 +19,8 @@ export interface Paths {
   program: string;
   /** Where the agent image's Containerfile goes. */
   containerfile: string;
+  /** Where the harness images' Containerfile goes. */
+  harnessContainerfile: string;
   /** Where the browser wrapper for the image goes. */
   chromium: string;
 }
@@ -32,6 +34,7 @@ export function paths(): Paths {
     bin: join(prefix, "bin"),
     program: programFileIn(data),
     containerfile: join(data, "Containerfile"),
+    harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
   };
 }

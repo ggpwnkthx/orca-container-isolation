@@ -7,6 +7,27 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- One image per agent. The shared base image holds the tools every agent
+  has in common, and each agent has an image of its own on top of it, so
+  a box running Codex has no Claude Code in it. `orca-box claude`,
+  `orca-box codex` and `orca-box pi` build their image the first time
+  they are used and reuse it afterwards; the image says which base it
+  was made from, so a rebuilt base refreshes them. Everything else,
+  `orca-box bash` included, runs in the base.
+
+### Changed
+- The image has one browser, and it is Chromium's headless shell: the
+  full Chromium is no longer downloaded, and the build fails if a second
+  browser finds its way in. The `chromium` wrapper drops the switches
+  that ask for a window, which the headless shell cannot show anyway.
+- Each agent has a box of its own in a workspace, because a box runs one
+  image.
+- `orca-box login` takes the agent to sign in as an argument:
+  `orca-box login claude`, `orca-box login codex login`,
+  `orca-box login pi`. A bare `orca-box login` opens a shell in the
+  base image.
+
 ## [1.10.0]
 
 ### Changed

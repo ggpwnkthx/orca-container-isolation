@@ -56,6 +56,7 @@ function scratch(): { dir: string; source: string; target: Paths } {
     bin: join(data, "bin"),
     program: join(data, "orca-box.exe"),
     containerfile: join(data, "Containerfile"),
+    harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
   };
   return { dir, source, target };
@@ -84,6 +85,7 @@ describe("the installed files", () => {
 
       // The two files the box needs are beside the program.
       expect(existsSync(target.containerfile)).toBe(true);
+      expect(existsSync(target.harnessContainerfile)).toBe(true);
       expect(existsSync(target.chromium)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -208,6 +210,7 @@ function windowsFolders(local: string, root: string): Paths {
     bin: join(data, "bin"),
     program: join(data, "orca-box.exe"),
     containerfile: join(data, "Containerfile"),
+    harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
   };
 }

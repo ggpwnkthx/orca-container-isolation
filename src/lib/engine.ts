@@ -326,7 +326,7 @@ export function startStoppedEngine(): void {
 }
 
 /** Run a command and return its output, "" if it can't be run. Nothing is shown. */
-function runCapturedQuiet(bin: string, args: string[]): string {
+export function runCapturedQuiet(bin: string, args: string[]): string {
   try {
     const proc = spawnProgram(bin, args, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
     return proc && proc.exitCode === 0 ? new TextDecoder().decode(proc.stdout) : "";
@@ -593,6 +593,7 @@ export function boxIds(): string[] {
   const ids = new Set<string>();
   for (const args of [
     ["ps", "-aq", "--filter", "label=orca.worktree"],
+    ["ps", "-aq", "--filter", "label=orca.scratch"],
     ["ps", "-aq", "--filter", `ancestor=${setting("ORCA_BOX_IMAGE")}`],
   ]) {
     try {

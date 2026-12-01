@@ -1,0 +1,77 @@
+# The images of the harnesses.
+#
+# One image per agent: the base image, plus that one agent, and nothing
+# else. A box running Codex has no Claude Code in it, and the image is a
+# good deal smaller than one with all three in it.
+#
+# The base image is passed in, so the harness images are always made
+# from the base that is on this machine:
+#
+#   podman build --target claude --build-arg BASE_IMAGE=localhost/orca-agents:latest \
+#     -t localhost/orca-agents:latest-claude -f HarnessContainerfile .
+#
+# orca-box does that by itself: the first `orca-box claude` builds the
+# image, and the later ones use it. The image says which base it was
+# made from (the label orca.base), so a new base means a new harness
+# image.
+
+ARG BASE_IMAGE
+
+# Codex comes from npm: its package is the native build for the
+# machine's architecture, with nothing else resolved alongside it and no
+# install script.
+FROM ${BASE_IMAGE} AS codex
+USER root
+RUN npm install -g --ignore-scripts @openai/codex \
+  && codex --version \
+  && npm cache clean --force \
+  && rm -rf /root/.npm
+USER node
+LABEL orca.role=harness
+
+# Claude Code is its native build, from the channel Anthropic's own
+# installer uses, not the npm package. The npm package only works if
+# npm runs its install script, which swaps a stub for that same native
+# build, and npm is moving to not running install scripts unless told
+# to. The binary is checked against the SHA-256 in the release's
+# manifest. The installer's "claude install" step is skipped: it sets
+# up a launcher in the home folder, which is a volume here.
+# Claude Code names its builds as Node names architectures (x64, arm64).
+FROM ${BASE_IMAGE} AS claude
+USER root
+RUN set -eux; \
+    release=https://downloads.claude.ai/claude-code-releases; \
+    version="$(curl -fsSL "$release/latest")"; \
+    platform="linux-$(node -p process.arch)"; \
+    checksum="$(curl -fsSL "$release/$version/manifest.json" \
+      | jq -er --arg p "$platform" '.platforms[$p].checksum')"; \
+    curl -fsSLo /usr/local/bin/claude "$release/$version/$platform/claude"; \
+    echo "$checksum  /usr/local/bin/claude" | sha256sum -c -; \
+    chmod 755 /usr/local/bin/claude; \
+    claude --version
+USER node
+LABEL orca.role=harness
+
+# pi is its own standalone build from pi's GitHub release, not the npm
+# package. Like Claude Code it carries its own runtime, so it doesn't
+# depend on the image's Node. And it is one file built from a lockfile,
+# not whatever versions of its many dependencies npm resolves on the
+# day: a broken new release of one of them can't break the image build.
+# The tarball is checked against the SHA256SUMS of the same release.
+# pi names its builds as Node names architectures (x64, arm64), so the
+# image's Node says which one to fetch.
+FROM ${BASE_IMAGE} AS pi
+USER root
+RUN set -eux; \
+    tarball="pi-linux-$(node -p process.arch).tar.gz"; \
+    release=https://github.com/earendil-works/pi/releases/latest/download; \
+    cd /tmp; \
+    curl -fsSLO "$release/$tarball"; \
+    curl -fsSLO "$release/SHA256SUMS"; \
+    grep " $tarball\$" SHA256SUMS | sha256sum -c -; \
+    tar -xzf "$tarball" -C /opt; \
+    rm -f "$tarball" SHA256SUMS; \
+    ln -s /opt/pi/pi /usr/local/bin/pi; \
+    pi --version
+USER node
+LABEL orca.role=harness
