@@ -179,12 +179,22 @@ describe("the agent image", () => {
     // Fedora, for the newest Podman, Compose and Node 24 on every rebuild.
     expect(text).toContain("FROM registry.fedoraproject.org/fedora:");
     expect(text).toContain("nodejs24");
+    // ICU's full data: without it Intl.Segmenter segfaults Node, and pi with it.
+    expect(text).toContain("nodejs24-full-i18n");
+    expect(text).toContain("new Intl.Segmenter(");
     expect(text).toContain("useradd --uid 1000");
-    expect(text).toContain("@anthropic-ai/claude-code");
+    // Claude Code is its native build, checked against its release's manifest.
+    expect(text).toContain("https://downloads.claude.ai/claude-code-releases");
+    expect(text).toContain('echo "$checksum  /usr/local/bin/claude" | sha256sum -c -');
+    expect(text).not.toContain("@anthropic-ai/claude-code");
     expect(text).toContain("@openai/codex");
-    expect(text).toContain("pi-coding-agent");
+    // pi is its standalone build, checked against its release's checksums.
+    expect(text).toContain("https://github.com/earendil-works/pi/releases/latest/download");
+    expect(text).toContain('grep " $tarball\\$" SHA256SUMS | sha256sum -c -');
+    expect(text).toContain("ln -s /opt/pi/pi /usr/local/bin/pi");
+    expect(text).not.toContain("pi-coding-agent");
     // Bun, with its install script, which puts the native binary in place.
-    expect(text).toMatch(/npm install -g @anthropic-ai\/claude-code @openai\/codex bun\b/);
+    expect(text).toMatch(/npm install -g bun\b/);
   });
 
   test("Podman for nested containers is only in the image when asked for", async () => {

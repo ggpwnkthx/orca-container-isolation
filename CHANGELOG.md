@@ -7,6 +7,26 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- pi comes from its standalone build on pi's GitHub release (checked
+  against the release's SHA256SUMS) instead of npm. It carries its own
+  runtime, as Claude Code does, and a broken new release of one of its
+  npm dependencies can no longer break the image build.
+- Claude Code comes from its native build on Anthropic's download
+  channel, the one its own installer uses (checked against the
+  release's manifest), instead of npm. The npm package depends on npm
+  running its install script, which npm is moving away from by default.
+  Codex stays on npm: its package is already its native build, with no
+  install script.
+
+### Fixed
+- pi starts again in the Fedora image. Fedora's Node left out ICU's
+  full data (`nodejs24-full-i18n`), so `Intl.Segmenter`, which pi's
+  TUI uses as it starts, crashed Node with a segfault, and so would any
+  other Node program that splits text into characters. The image has
+  the data again, and its build checks `Intl.Segmenter` works. Rebuild
+  with `orca-box update --agents` to get it.
+
 ## [1.9.0]
 
 ### Added
