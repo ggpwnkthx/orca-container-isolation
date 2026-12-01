@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.1]
+
 ### Added
 - One image per agent. The shared base image holds the tools every agent
   has in common, and each agent has an image of its own on top of it, so
