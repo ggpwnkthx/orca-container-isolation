@@ -244,7 +244,7 @@ describe("the agent image", () => {
     // Playwright, for the skills that drive a browser.
     expect(text).toContain("playwright");
     // npm's own CLI: pip's playwright command replaces npm's on the PATH.
-    expect(text).toContain('node "$root/playwright/cli.js" install chromium');
+    expect(text).toContain('node "$root/playwright/cli.js" install --only-shell chromium');
     // The agents look for the browsers in the home folder, which is a
     // volume: a browser an agent installs there survives the box.
     expect(text).toContain("PLAYWRIGHT_BROWSERS_PATH=/home/node/.cache/ms-playwright");
@@ -256,6 +256,21 @@ describe("the agent image", () => {
     expect(text).toContain("PATH=/home/node/.local/bin");
   });
 
+  test("the image has one browser, and it is the headless shell", async () => {
+    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const text = containerfile();
+    // Only the headless shell is downloaded: the full Chromium is not, so
+    // there is no second browser in the image for the tools to disagree
+    // about.
+    expect(text).toContain("--only-shell chromium");
+    expect(text).not.toMatch(/install chromium\b/);
+    // The build fails when there is more than one browser in the image.
+    expect(text).toContain("chromium_headless_shell-*");
+    expect(text).toContain("test \"$(printf '%s\\n' \"$browsers\" | grep -c .)\" -eq 1");
+    // And when a full Chromium is in there as well.
+    expect(text).toContain("-name 'chromium-*'");
+  });
+
   test("the browser wrapper is embedded", async () => {
     const { chromiumWrapper } = await import("../src/assets/skill-sync.ts");
     const script = chromiumWrapper();
@@ -264,8 +279,10 @@ describe("the agent image", () => {
     expect(script).toContain("--no-sandbox");
     // Every run gets a profile of its own: the boxes share one home.
     expect(script).toContain("--user-data-dir");
-    // Without a display, the browser takes screenshots.
-    expect(script).toContain("--headless=new");
+    // The browser in the image is the headless shell: it is headless
+    // already, and it does not know the new headless mode.
+    expect(script).toContain("--headless | --headless=*");
+    expect(script).not.toContain("--headless=new");
     // Playwright's Chromium: the image has one browser, not two.
     expect(script).toContain("/usr/local/lib/chromium/chrome");
   });

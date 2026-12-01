@@ -143,22 +143,18 @@ RUN set -eux; \
       rm -rf /var/cache/dnf /var/cache/libdnf5; \
     fi
 
-# Playwright, and the browser it drives.
+# Both bindings install only their headless shell, and the image ends up
+# with one browser: the headless shell, which is the browser both of them
+# drive. The full Chromium is not downloaded, so there is no second copy
+# of the browser in the image, and no headed browser either: a headed run
+# needs a Chromium of its own.
 #
-# Both the Node and the Python package are installed, because the skills
-# that drive a browser come in both kinds. PyPI gets new versions after
-# npm does, so Python's comes first, and Node's is pinned to the same
-# version: both then want the same browser build, and only one copy of
-# it (700 MB) is downloaded. Each package's browsers are installed by
-# that package's own CLI -- pip's "playwright" command replaces npm's in
-# /usr/local/bin, as before -- and the second install finds the build
-# already there.
+# The check below is the enforcement: exactly one browser executable, and
+# no full Chromium anywhere in the browsers folder. An image with two
+# browsers in it is one the tools would disagree about, so the build
+# fails rather than ships it.
 #
-# The Python package carries a Node of its own to run its driver; it
-# runs on the image's Node instead, which is 144 MB smaller.
-#
-# /usr/local/lib/chromium/chrome is the full Chromium Playwright brought,
-# for the chromium command.
+# Python's driver uses the system Node in place of its bundled runtime.
 RUN set -eux; \
     if [ "$ORCA_BOX_BROWSER" = "1" ]; then \
       pip3 install --break-system-packages --no-cache-dir playwright; \
@@ -170,11 +166,19 @@ RUN set -eux; \
       root="$(npm root -g)"; \
       driver="$(python3 -c 'import os, playwright; print(os.path.dirname(playwright.__file__))')/driver"; \
       ln -sf /usr/bin/node "$driver/node"; \
-      python3 -m playwright install chromium; \
-      node "$root/playwright/cli.js" install chromium; \
-      chrome="$(ls -d /opt/ms-playwright/chromium-[0-9]*/chrome-linux*/chrome | sort -V | tail -n 1)"; \
+      python3 -m playwright install --only-shell chromium; \
+      node "$root/playwright/cli.js" install --only-shell chromium; \
+      set -- /opt/ms-playwright/chromium_headless_shell-*; \
+      test "$#" -eq 1; \
+      shell="$(find "$1" -type f \( -name chrome-headless-shell -o -name headless_shell \) -perm -u+x)"; \
+      test -n "$shell"; \
+      test "$(printf '%s\n' "$shell" | grep -c .)" -eq 1; \
+      test -z "$(find /opt/ms-playwright -maxdepth 1 -type d -name 'chromium-*' -print -quit)"; \
+      browsers="$(find / -xdev -type f \( -name chrome -o -name chrome-headless-shell \
+        -o -name headless_shell -o -name chromium -o -name chromium-browser \) -perm -u+x 2>/dev/null || true)"; \
+      test "$(printf '%s\n' "$browsers" | grep -c .)" -eq 1; \
       mkdir -p /usr/local/lib/chromium; \
-      ln -sf "$chrome" /usr/local/lib/chromium/chrome; \
+      ln -sf "$shell" /usr/local/lib/chromium/chrome; \
       npm cache clean --force; \
       rm -rf /root/.cache /root/.npm; \
     fi
@@ -182,8 +186,10 @@ RUN set -eux; \
 # Chromium, wrapped.
 #
 # The wrapper drops Chromium's own sandbox (the container is the sandbox
-# here) and gives every run a profile of its own. It is named chromium,
-# so it comes first on the PATH, and the browser variables point at it.
+# here), drops the switches that ask for a window (the browser in the
+# image is the headless shell, which has none) and gives every run a
+# profile of its own. It is named chromium, so the tools find it by that
+# name, and the browser variables point at it.
 COPY chromium.sh /usr/local/bin/chromium
 RUN chmod 755 /usr/local/bin/chromium
 
@@ -243,6 +249,8 @@ RUN set -eux; \
 ARG ORCA_BOX_VERSION=dev
 ENV ORCA_BOX_IMAGE_VERSION=$ORCA_BOX_VERSION
 
+# What the image has in it: the browser, or none.
+LABEL orca.browser="${ORCA_BOX_BROWSER}"
 ENV DISABLE_AUTOUPDATER=1
 
 USER node
