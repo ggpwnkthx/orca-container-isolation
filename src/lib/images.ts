@@ -18,7 +18,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { containerfile, chromiumWrapper, harnessContainerfile } from "../assets/skill-sync.ts";
+import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/skill-sync.ts";
 import { setting } from "./config.ts";
 import { buildImage, engineBinary, runCapturedQuiet } from "./engine.ts";
 import { die, say, warn } from "./output.ts";
@@ -89,8 +89,10 @@ function imageContext(recipe: "base" | "harness"): string {
   const dir = mkdtempSync(join(tmpdir(), "orca-image-"));
   if (recipe === "base") {
     writeFileSync(join(dir, "Containerfile"), containerfile());
-    // The Containerfile copies this into the image.
+    // The Containerfile copies these into the image.
     writeFileSync(join(dir, "chromium.sh"), chromiumWrapper());
+    writeFileSync(join(dir, "bwrap.sh"), bubblewrapWrapper());
+    writeFileSync(join(dir, "drop-caps.c"), dropCapsSource());
   } else {
     writeFileSync(join(dir, "HarnessContainerfile"), harnessContainerfile());
   }
