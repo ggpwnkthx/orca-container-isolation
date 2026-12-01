@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.0]
+
 ### Changed
 - pi comes from its standalone build on pi's GitHub release (checked
   against the release's SHA256SUMS) instead of npm. It carries its own
