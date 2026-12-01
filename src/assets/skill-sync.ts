@@ -11,6 +11,8 @@ import containerfileText from "../../container/Containerfile" with { type: "text
 import harnessText from "../../container/HarnessContainerfile" with { type: "text" };
 import skillSyncText from "../../container/skill-sync.sh" with { type: "text" };
 import chromiumText from "../../container/chromium.sh" with { type: "text" };
+import bwrapText from "../../container/bwrap.sh" with { type: "text" };
+import dropCapsText from "../../container/drop-caps.c" with { type: "text" };
 
 /** The Containerfile the base agent image is built from. */
 export function containerfile(): string {
@@ -34,6 +36,26 @@ export function harnessContainerfile(): string {
  */
 export function chromiumWrapper(): string {
   return chromiumText;
+}
+
+/**
+ * The wrapper bubblewrap is started through.
+ *
+ * It is a separate file in the build context, because the Containerfile
+ * copies it into the image.
+ */
+export function bubblewrapWrapper(): string {
+  return bwrapText;
+}
+
+/**
+ * The source of the helper that drops the capabilities.
+ *
+ * The Containerfile compiles it into the image: the box's user holds a
+ * few capabilities, and bubblewrap refuses to start with them.
+ */
+export function dropCapsSource(): string {
+  return dropCapsText;
 }
 
 /**
