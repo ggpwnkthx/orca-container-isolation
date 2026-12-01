@@ -29,7 +29,7 @@ RUN set -eux; \
       git gh ripgrep fd-find jq python3 python3-pip gcc gcc-c++ make \
       ca-certificates curl wget2-wget less which procps-ng findutils \
       diffutils patch file tar gzip bzip2 xz zip unzip openssh-clients \
-      hostname; \
+      hostname bubblewrap; \
     dnf clean all; \
     rm -rf /var/cache/dnf /var/cache/libdnf5; \
     node --version; npm --version; fd --version; \
@@ -136,6 +136,26 @@ RUN set -eux; \
       npm cache clean --force; \
       rm -rf /root/.cache /root/.npm; \
     fi
+
+# bubblewrap, wrapped.
+#
+# The agents that sandbox their own commands look for bubblewrap on the
+# PATH (Codex does, and warns when it is not there). The image has one
+# bubblewrap, at /usr/bin/bwrap, and the wrapper below is the one they
+# find: it drops the capabilities the box hands its processes, which
+# bubblewrap refuses to start with, and then runs the real thing.
+COPY drop-caps.c /usr/local/libexec/drop-caps.c
+COPY bwrap.sh /usr/local/bin/bwrap
+RUN gcc -O2 -Wall -Wextra -o /usr/local/libexec/drop-caps /usr/local/libexec/drop-caps.c \
+ && rm -f /usr/local/libexec/drop-caps.c \
+ && chmod 755 /usr/local/bin/bwrap
+USER node
+# The check runs as the box's own user: that is who starts bubblewrap,
+# and the capabilities the container hands its processes are what makes
+# the difference between a sandbox that starts and one that does not.
+RUN bwrap --version \
+ && bwrap --ro-bind / / --dev /dev --unshare-all -- /bin/true
+USER root
 
 # Chromium, wrapped.
 #
