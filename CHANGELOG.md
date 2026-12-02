@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.2]
+
 ### Added
 - The image has bubblewrap, and it is started through a wrapper. The
   agents that sandbox their own commands look for bubblewrap on the PATH
