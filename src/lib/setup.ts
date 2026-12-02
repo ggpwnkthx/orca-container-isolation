@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { CONFIG_FILE_DIR, setConfig, setting } from "./config.ts";
 import { COMMANDS } from "./command.ts";
 import { appPaths, installOrcaApp, removeApp } from "./app.ts";
@@ -39,7 +39,7 @@ import {
   spawnProgram,
 } from "./engine.ts";
 import { buildBaseImage, HARNESSES, harnessImage } from "./images.ts";
-import { containerfile, chromiumWrapper, harnessContainerfile } from "../assets/skill-sync.ts";
+import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/skill-sync.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
 import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
@@ -563,6 +563,11 @@ export function installFiles(target: Paths, source: string): void {
   // sandbox.
   writeFileSync(target.chromium, chromiumWrapper());
   chmodSync(target.chromium, 0o755);
+  // The Containerfile copies these into the image too: bubblewrap is
+  // started through the wrapper, which drops the capabilities the box's
+  // user holds, and the helper does the dropping.
+  writeFileSync(join(dirname(target.containerfile), "bwrap.sh"), bubblewrapWrapper());
+  writeFileSync(join(dirname(target.containerfile), "drop-caps.c"), dropCapsSource());
 }
 
 /**
