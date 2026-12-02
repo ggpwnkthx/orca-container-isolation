@@ -7,6 +7,15 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The image has bubblewrap, and it is started through a wrapper. The
+  agents that sandbox their own commands look for bubblewrap on the PATH
+  (Codex does, and warns when it is not there), so the image carries one
+  at `/usr/bin/bwrap`. Bubblewrap refuses to start when it holds
+  capabilities and is not setuid, and the box's user does hold a few,
+  so the wrapper drops them first and then runs the real thing. The
+  image's build checks the wrapper works as the box's own user.
+
 ## [1.10.1]
 
 ### Added
