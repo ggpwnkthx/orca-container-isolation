@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.4]
+
 ### Fixed
 - Nested containers work in the agents' boxes again. The image of an
   agent is built on top of the base image, and the labels of an image
