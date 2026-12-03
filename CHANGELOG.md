@@ -7,6 +7,14 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Podman is the recommended container engine, and the messages that
+  come up when no engine is installed now point at
+  [podman.io/docs/installation](https://podman.io/docs/installation),
+  which has the steps for every platform and distribution. The macOS
+  message also says how to create the virtual machine the containers
+  run in (`podman machine init`, then `podman machine start`).
+
 ## [1.10.2]
 
 ### Added

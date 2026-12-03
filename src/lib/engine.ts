@@ -16,6 +16,19 @@ import { findCommand, hasCommand } from "./which.ts";
 
 export type EngineMode = "podman" | "docker" | "docker-rootless";
 
+/**
+ * Where Podman is installed from.
+ *
+ * One page for every platform and distribution, kept up to date upstream:
+ * it has the command for each Linux distribution, the installer for macOS
+ * and Windows, and the `podman machine` steps for the two that need a
+ * virtual machine.
+ */
+export const PODMAN_INSTALL_URL = "https://podman.io/docs/installation";
+
+/** Where Docker is installed from. */
+export const DOCKER_INSTALL_URL = "https://docs.docker.com/engine/install/";
+
 let mode: EngineMode | null = null;
 
 /**
@@ -61,8 +74,9 @@ function engineHelp(): void {
     if (isMac()) {
       process.stderr.write(
         "orca-box: Docker is installed but not usable. Start Docker Desktop\n" +
-          "and wait for it to come up, or install Podman instead (brew install\n" +
-          "podman && podman machine start).\n",
+          "and wait for it to come up, or install Podman instead\n" +
+          `(${PODMAN_INSTALL_URL}), then 'podman machine init && podman machine\n` +
+          "start'.\n",
       );
       return;
     }
@@ -77,12 +91,16 @@ function engineHelp(): void {
       "orca-box: Docker is installed but not usable by your user. Start it with\n" +
         "  sudo systemctl enable --now docker\n" +
         'and add yourself to the docker group (sudo usermod -aG docker "$USER", then\n' +
-        "log out and back in), or install Podman instead.\n",
+        "log out and back in), or install Podman instead\n" +
+        `(${PODMAN_INSTALL_URL}).\n`,
     );
   } else if (has("podman")) {
     if (isMac()) {
       process.stderr.write(
-        "orca-box: podman is installed but 'podman info' fails; run\n" +
+        "orca-box: podman is installed but 'podman info' fails. On macOS the\n" +
+          "containers run in a virtual machine, which has to exist and be\n" +
+          "running:\n" +
+          "  podman machine init    (the first time only)\n" +
           "  podman machine start\n" +
           "and try again.\n",
       );
@@ -101,16 +119,29 @@ function engineHelp(): void {
   } else {
     if (isWindows()) {
       process.stderr.write(
-        "orca-box: neither Podman nor Docker was found. Install Docker Desktop:\n" +
-          "Podman is not supported on Windows.\n",
+        "orca-box: neither Podman nor Docker was found. Docker Desktop is the\n" +
+          "engine on Windows (Podman is not supported here):\n" +
+          "  https://docs.docker.com/desktop/install/windows-install/\n",
+      );
+      return;
+    }
+    if (isMac()) {
+      process.stderr.write(
+        "orca-box: neither Podman nor Docker was found.\n" +
+          `Podman is the recommended engine: ${PODMAN_INSTALL_URL}\n` +
+          "It has an installer for macOS; after installing it, run\n" +
+          "  podman machine init    (the first time only)\n" +
+          "  podman machine start\n" +
+          "Docker Desktop is the alternative:\n" +
+          "  https://docs.docker.com/desktop/install/mac-install/\n",
       );
       return;
     }
     process.stderr.write(
-      isMac()
-        ? "orca-box: neither Podman nor Docker was found. Install Docker Desktop,\n" +
-            "or install Podman with Homebrew (brew install podman).\n"
-        : "orca-box: neither Podman nor Docker was found. Install one of them.\n",
+      "orca-box: neither Podman nor Docker was found.\n" +
+        `Podman is the recommended engine: ${PODMAN_INSTALL_URL}\n` +
+        "That page has the command for your distribution. Docker works too:\n" +
+        `  ${DOCKER_INSTALL_URL}\n`,
     );
   }
 }

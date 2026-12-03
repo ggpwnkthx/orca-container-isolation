@@ -413,7 +413,7 @@ The host needs very little:
 | What | Why | If it's missing |
 | --- | --- | --- |
 | `git` | finding the worktree | the installer says so |
-| Docker, or Podman on Linux and macOS | running the boxes | the installer says so |
+| Podman (recommended), or Docker | running the boxes | the installer says so, and points at [podman.io/docs/installation](https://podman.io/docs/installation) |
 
 An engine that is installed but not running is started by setup rather
 than reported as missing. That covers Docker Desktop on macOS and Windows,
@@ -465,7 +465,8 @@ Docker Desktop is the usual engine on macOS. Two things to know:
   rather than to you, and the agents can't write to the worktree.
 
 Podman works on macOS too, through `podman machine`; Docker Desktop is
-usually the smoother choice. The machine shares your home folder by default,
+the smoother choice if you would rather have a desktop app than a virtual
+machine. The machine shares your home folder by default,
 so keep the worktree there, the same rule as for Docker Desktop.
 
 ### On Windows
@@ -504,6 +505,20 @@ your worktrees there.
 Podman if it works, otherwise Docker. Both are fine; the difference is in how
 your user maps onto the container's (`userns=keep-id` for Podman, your own
 UID/GID for Docker, container root for rootless Docker).
+
+**Podman is the recommended one.** Install it from
+[podman.io/docs/installation](https://podman.io/docs/installation): that one
+page has the command for every Linux distribution, the installer for macOS,
+and the `podman machine` steps for macOS and Windows. Docker is the
+alternative, and works just as well.
+
+On macOS, Podman runs the containers in a virtual machine, so it needs a
+machine of its own:
+
+```sh
+podman machine init    # the first time only
+podman machine start
+```
 
 On Windows, Docker is the only engine (see [On Windows](#on-windows)).
 Set `ORCA_BOX_ENGINE=podman` or `docker` to choose instead of detecting.
