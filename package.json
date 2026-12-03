@@ -1,6 +1,6 @@
 {
   "name": "orca-box",
-  "version": "1.10.2",
+  "version": "1.10.3",
   "description": "Run Claude Code, Codex and pi from Orca inside a container per workspace",
   "type": "module",
   "private": true,

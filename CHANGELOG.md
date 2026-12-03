@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.3]
+
 ### Changed
 - Podman is the recommended container engine, and the messages that
   come up when no engine is installed now point at
