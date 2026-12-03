@@ -666,6 +666,17 @@ describe("running a box", () => {
     expect(result.log).not.toContain("--cap-add");
   });
 
+  test("the agent's image keeps the base's nested label", () => {
+    // The labels of a base image are not inherited by the image built on
+    // top of it, so the one that says whether the image has Podman in it
+    // has to be passed on. Without it the agent's box loses the rights
+    // nested containers need.
+    const result = run(["claude"], { FAKE_EXISTING: "0", FAKE_IMAGE_BASE: "another-base-id" });
+    expect(engineLog(result)).toContain("--label orca.nested=1");
+    expect(engineLog(result)).toContain("--cap-add=SETUID,SETGID,SYS_CHROOT");
+    expect(engineLog(result)).not.toContain("no-new-privileges");
+  });
+
   test("a box made without nested containers says so", () => {
     const result = run(["claude"], { FAKE_NESTED: "0" });
     expect(result.output).toContain("started without nested containers");

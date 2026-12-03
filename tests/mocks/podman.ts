@@ -17,6 +17,7 @@
  *   FAKE_GH         whether the existing box has the gh credentials (0/1)
  *   FAKE_NESTED     whether the existing box has nested containers (0/1)
  *   FAKE_IMAGE_NESTED  whether the image was built with Podman in it (0/1)
+ *                      (only for an image that was not built here)
  *   FAKE_EXEC_FAILURE  "stale" for an OCI runtime that stopped the box,
  *                      or "permission" for an unrelated engine failure
  *   FAKE_CLOSING    the existing box's watchdog is closing it when the
@@ -78,24 +79,70 @@ function made(): boolean {
 const builtMarker = `${log}.built`;
 const built = existsSync(builtMarker);
 
+/**
+ * The labels of the images that were built here, by name.
+ *
+ * An image's labels are the ones it was built with: they are not taken
+ * from the image it was built on top of, so the labels of a base image
+ * are not in the image made from it.
+ */
+function builtLabels(): Record<string, Record<string, string>> {
+  try {
+    return JSON.parse(readFileSync(`${log}.labels`, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+/** The name of the environment variable that stands in for a label. */
+function envName(label: string): string {
+  return `FAKE_IMAGE_${label.replace(/^orca\./, "").toUpperCase()}`;
+}
+
 // image inspect -f FORMAT IMAGE: the image's labels.
 if (args[0] === "image" && args[1] === "inspect") {
   const asked = args.join(" ");
+  const image = args[args.length - 1] ?? "";
   const missing = process.env.FAKE_IMAGE_MISSING === "1" && !built;
-  if (asked.includes("orca.role") && !missing) console.log(process.env.FAKE_IMAGE_ROLE ?? "base");
+  const stored = built ? builtLabels()[image] : undefined;
+  // The labels of an image that was built here are the ones it was built
+  // with; the rest fall back to the environment.
+  const value = (label: string, fallback: string) => {
+    if (stored) return stored[label] ?? "<no value>";
+    return process.env[envName(label)] ?? fallback;
+  };
+  if (asked.includes("orca.role") && !missing) console.log(value("orca.role", "base"));
   if (asked.includes("{{.Id}}") && !missing) console.log("test-base-id");
-  if (asked.includes("orca.base")) console.log(process.env.FAKE_IMAGE_BASE ?? "test-base-id");
-  if (asked.includes("orca.nested")) console.log(process.env.FAKE_IMAGE_NESTED ?? "1");
-  if (asked.includes("orca.browser")) console.log(process.env.FAKE_IMAGE_BROWSER ?? "1");
+  if (asked.includes("orca.base")) console.log(value("orca.base", "test-base-id"));
+  if (asked.includes("orca.nested")) console.log(value("orca.nested", "1"));
+  if (asked.includes("orca.browser")) console.log(value("orca.browser", "1"));
   process.exit(0);
 }
 
-// build: the image is there afterwards.
+// build: the image is there afterwards, with the labels it was built with.
 if (args[0] === "build") {
   try {
     writeFileSync(builtMarker, "1");
   } catch {
     // The marker is for the tests; the build itself is not the point.
+  }
+  let image = "";
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "-t") image = args[i + 1] ?? "";
+  }
+  const labels = builtLabels();
+  const imageLabels = labels[image] ?? {};
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== "--label") continue;
+    const pair = args[i + 1] ?? "";
+    const eq = pair.indexOf("=");
+    if (eq > 0) imageLabels[pair.slice(0, eq)] = pair.slice(eq + 1);
+  }
+  labels[image] = imageLabels;
+  try {
+    writeFileSync(`${log}.labels`, JSON.stringify(labels));
+  } catch {
+    // The labels are for the tests; the build itself is not the point.
   }
 }
 

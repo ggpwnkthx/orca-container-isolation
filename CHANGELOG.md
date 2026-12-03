@@ -7,6 +7,16 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Nested containers work in the agents' boxes again. The image of an
+  agent is built on top of the base image, and the labels of an image
+  are not inherited by the image built on top of it: the label that
+  says the image has Podman in it was left behind on the base, so a box
+  running Claude Code, Codex or pi was given no nested containers, and
+  said nothing about it. The label is passed on now, and an agent image
+  made before is built again. A plain `orca-box bash` was not affected:
+  it runs in the base image.
+
 ## [1.10.3]
 
 ### Changed

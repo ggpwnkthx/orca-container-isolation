@@ -62,6 +62,16 @@ function label(image: string, name: string): string {
   ]).trim();
 }
 
+/**
+ * Whether the image says it has Podman in it, as "1" or "0".
+ *
+ * An image that says nothing about it has no Podman in it: the label is
+ * only on the images that were built with it.
+ */
+function nestedLabel(image: string): "1" | "0" {
+  return label(image, "orca.nested") === "1" ? "1" : "0";
+}
+
 /** The id of an image, or "" when the engine has no such image. */
 function id(image: string): string {
   return runCapturedQuiet(engineBinary(), ["image", "inspect", "-f", "{{.Id}}", image]).trim();
@@ -135,6 +145,12 @@ export function buildHarnessImage(harness: Harness, base: string): boolean {
       // again, its id changes, and this image is out of date.
       "--label",
       `orca.base=${baseId}`,
+      // The labels of a base image are not inherited by the image built
+      // on top of it, so the one that says whether the image has Podman
+      // in it is passed on. Without it a box would give up the rights
+      // nested containers need, for an image that has them.
+      "--label",
+      `orca.nested=${nestedLabel(base)}`,
       "--label",
       `orca.version=${VERSION}`,
       "-t",
@@ -187,7 +203,12 @@ export function ensureBaseImage(): string {
 export function ensureHarnessImage(harness: Harness, base: string): string {
   const image = harnessImage(harness);
   const baseId = id(base);
-  if (baseId && label(image, "orca.base") === baseId) return image;
+  // The harness image has to say the same about nested containers as the
+  // base does: an image made before the label was passed on says
+  // nothing, and is built again.
+  if (baseId && label(image, "orca.base") === baseId && label(image, "orca.nested") === nestedLabel(base)) {
+    return image;
+  }
   say(`Building the ${harness} image (the first time takes a minute)`);
   if (!buildHarnessImage(harness, base)) die(`could not build the ${harness} image`);
   return image;
