@@ -7,6 +7,11 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `orca-box setup --update` can build the shared base image in Docker
+  when the builder restricts namespace creation. The build still checks
+  that the box user can run the Bubblewrap wrapper.
+
 ## [1.10.4]
 
 ### Fixed

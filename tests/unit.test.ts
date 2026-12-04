@@ -185,6 +185,9 @@ describe("the agent image", () => {
     expect(text).toContain("nodejs24-full-i18n");
     expect(text).toContain("new Intl.Segmenter(");
     expect(text).toContain("useradd --uid 1000");
+    // Docker builders can restrict namespace creation even when bwrap is installed.
+    expect(text).toMatch(/^RUN bwrap --version$/m);
+    expect(text).not.toContain("--unshare-all");
     // Bun, with its install script, which puts the native binary in place.
     expect(text).toMatch(/npm install -g bun\b/);
     // The image says what it is: the base, the harnesses are built on it.

@@ -150,11 +150,9 @@ RUN gcc -O2 -Wall -Wextra -o /usr/local/libexec/drop-caps /usr/local/libexec/dro
  && rm -f /usr/local/libexec/drop-caps.c \
  && chmod 755 /usr/local/bin/bwrap
 USER node
-# The check runs as the box's own user: that is who starts bubblewrap,
-# and the capabilities the container hands its processes are what makes
-# the difference between a sandbox that starts and one that does not.
-RUN bwrap --version \
- && bwrap --ro-bind / / --dev /dev --unshare-all -- /bin/true
+# Check that the box user can execute the wrapper and its helpers.
+# Creating a sandbox here would require namespace permissions in the builder.
+RUN bwrap --version
 USER root
 
 # Chromium, wrapped.
