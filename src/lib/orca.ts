@@ -7,16 +7,15 @@
  * installer needs.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { configHome, isMac, isWindows } from "./platform.ts";
+import { BoxLock } from "./box.ts";
 import { warn } from "./output.ts";
-
-const AGENTS = ["claude", "codex", "pi"] as const;
-type Agent = (typeof AGENTS)[number];
+import { BUILTIN_RECIPES, listHarnesses } from "./harnesses.ts";
 
 interface RuntimeFile {
   pid: number;
@@ -315,9 +314,10 @@ async function mutate(params: Record<string, unknown>): Promise<void> {
  * or the program itself (including Bazzite's /var/home form). The path
  * may be quoted, because a path with a space in it has to be.
  */
-function isOurs(value: string, ...ours: string[]): boolean {
-  const first = firstWord(value);
-  if (!first) return false;
+function isOurs(value: string, agent: string, ...ours: string[]): boolean {
+  const command = value.trim();
+  const first = firstWord(command);
+  if (!first || command.slice(first.length).trim() !== agent) return false;
   if (first === "orca-box") return true;
   const path = unquote(first);
   return ours.some((ours) => samePath(path, realPath(unquote(ours))));
@@ -377,6 +377,12 @@ export interface ConfigureOptions {
   prefix: string;
 }
 
+function saveCommands(path: string, commands: SavedCommands): void {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(commands, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
 /**
  * Point Orca's agents at orca-box, or put back what they had before.
  *
@@ -387,6 +393,20 @@ export interface ConfigureOptions {
  * decides what to do about it.
  */
 export async function configure(options: ConfigureOptions): Promise<boolean> {
+  // The backup and Orca's commands change together even if setup and
+  // configure-orca run at the same time.
+  const dir = dirname(options.savedPath);
+  mkdirSync(dir, { recursive: true });
+  const lock = new BoxLock(dir, "configure-orca");
+  if (!await lock.acquire(60)) throw new Error("timed out waiting for another configure-orca");
+  try {
+    return await configureAgents(options);
+  } finally {
+    lock.release();
+  }
+}
+
+async function configureAgents(options: ConfigureOptions): Promise<boolean> {
   const { action, yolo, boxPath, savedPath, prefix } = options;
 
   // On Windows the command is the program's own path, and the shells
@@ -425,23 +445,28 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
     );
   }
 
-  if (action === "set" && before !== null) {
-    for (const agent of AGENTS) {
-      const old = before[agent] ?? "";
-      if (!isOurs(old, boxPath, prefix)) {
-        saved[agent] = old;
-      }
+  const enabled = new Set<string>(action === "set"
+    ? listHarnesses().filter(agent => agent.recipe || agent.image).map(agent => agent.id)
+    : []);
+  if (action === "set") {
+    for (const agent of enabled) {
+      const old = before?.[agent] ?? "";
+      if (before !== null && !isOurs(old, agent, boxPath, prefix)) saved[agent] = old;
+      else saved[agent] ??= "";
     }
-    mkdirSync(join(savedPath, ".."), { recursive: true });
-    writeFileSync(savedPath, `${JSON.stringify(saved, null, 2)}\n`);
+    saveCommands(savedPath, saved);
   }
+
+  // A removed image mapping can still have an Orca command to restore.
+  // Older installs may have only the three built-ins and no saved file.
+  const agents = new Set([...enabled, ...Object.keys(saved), ...(action === "unset" ? BUILTIN_RECIPES : [])]);
 
   // Each agent is changed on its own: a refusal for one is said, and the
   // others are still done, so the output says exactly which were changed.
   const was = (old: string) => (before === null ? "(unknown)" : old || "(default)");
-  for (const agent of AGENTS) {
+  for (const agent of agents) {
     const old = before?.[agent] ?? "";
-    if (action === "set") {
+    if (enabled.has(agent)) {
       const next = `${prefix} ${agent}`;
       try {
         await mutate({ type: "command", agent, value: next });
@@ -471,10 +496,11 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
       if (before === null) {
         process.stdout.write(`  ${agent.padEnd(7)} skipped (couldn't read current setting)\n`);
         failed = true;
-      } else if (isOurs(old, boxPath, prefix)) {
+      } else if (isOurs(old, agent, boxPath, prefix)) {
         const previous = typeof saved[agent] === "string" ? saved[agent] : "";
         try {
           await mutate({ type: "command", agent, value: previous });
+          delete saved[agent];
           process.stdout.write(
             `  ${agent.padEnd(7)} command: ${old} -> ${previous || "(default)"}\n`,
           );
@@ -485,12 +511,15 @@ export async function configure(options: ConfigureOptions): Promise<boolean> {
           failed = true;
         }
       } else {
+        delete saved[agent];
         process.stdout.write(`  ${agent.padEnd(7)} left as ${old || "(default)"}\n`);
       }
     }
   }
 
-  if (action === "unset" && !failed) {
+  if (Object.keys(saved).length) {
+    saveCommands(savedPath, saved);
+  } else if (!failed) {
     try {
       unlinkSync(savedPath);
     } catch {

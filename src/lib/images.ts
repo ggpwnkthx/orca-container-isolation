@@ -15,6 +15,7 @@
  * Everything else -- the containers, the engine -- is in engine.ts.
  */
 
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,17 +23,8 @@ import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harn
 import { setting } from "./config.ts";
 import { buildImage, engineBinary, runCapturedQuiet } from "./engine.ts";
 import { die, say, warn } from "./output.ts";
+import { findHarness, type Recipe } from "./harnesses.ts";
 import { VERSION } from "./version.ts";
-
-/** The harnesses that have an image of their own. */
-export const HARNESSES = ["claude", "codex", "pi"] as const;
-
-export type Harness = (typeof HARNESSES)[number];
-
-/** Is this command a harness, with an image of its own? */
-export function isHarness(command: string | undefined): command is Harness {
-  return !!command && (HARNESSES as readonly string[]).includes(command);
-}
 
 /**
  * The image of a harness: the base image's name, with the harness's tag.
@@ -40,7 +32,7 @@ export function isHarness(command: string | undefined): command is Harness {
  * "localhost/orca-agents:latest" becomes "localhost/orca-agents:latest-claude",
  * and an image without a tag becomes "localhost/orca-agents:claude".
  */
-export function harnessImage(harness: Harness): string {
+export function harnessImage(harness: Recipe): string {
   const base = setting("ORCA_BOX_IMAGE");
   const tagged = base.lastIndexOf(":") > base.lastIndexOf("/");
   return `${base}${tagged ? "-" : ":"}${harness}`;
@@ -124,7 +116,7 @@ export function buildBaseImage(update = false): boolean {
  *
  * False when the build failed.
  */
-export function buildHarnessImage(harness: Harness, base: string): boolean {
+export function buildHarnessImage(harness: Recipe, base: string): boolean {
   const baseId = id(base);
   if (!baseId) {
     warn(`the base image ${base} is not there, so the ${harness} image cannot be built`);
@@ -200,7 +192,7 @@ export function ensureBaseImage(): string {
  * orca.base). A base that has been built again has a new id, and the
  * harness image is built again on top of it.
  */
-export function ensureHarnessImage(harness: Harness, base: string): string {
+export function ensureHarnessImage(harness: Recipe, base: string): string {
   const image = harnessImage(harness);
   const baseId = id(base);
   // The harness image has to say the same about nested containers as the
@@ -214,12 +206,23 @@ export function ensureHarnessImage(harness: Harness, base: string): string {
   return image;
 }
 
-/**
- * The image a command runs in: the harness's own image when the command
- * is a harness, and the base image for everything else.
- */
-export function launchImage(command: string | undefined): string {
+/** Resolve both the image and its command before choosing a workspace box. */
+export function resolveLaunch(args: string[]) {
+  const harness = findHarness(args[0]);
+  if (harness?.image) {
+    const image = harness.image;
+    if (!id(image)) {
+      const proc = Bun.spawnSync([engineBinary(), "pull", image], { stdout: 2, stderr: "inherit" });
+      if (proc.exitCode !== 0) die(`could not pull the ${harness.id} image ${image}`);
+    }
+    // Changing the configured reference must not exec into a box for the old image.
+    const suffix = createHash("sha256").update(image).digest("hex").slice(0, 12);
+    return { image, box: `${harness.id}-${suffix}`, argv: [...harness.launch, ...args.slice(1)] };
+  }
   const base = ensureBaseImage();
-  if (!isHarness(command)) return base;
-  return ensureHarnessImage(command, base);
+  if (harness?.recipe) {
+    return { image: ensureHarnessImage(harness.recipe, base), box: harness.id, argv: [...harness.launch, ...args.slice(1)] };
+  }
+  // Includes tools the user installed in a custom base image or the shared home.
+  return { image: base, box: "base", argv: args };
 }

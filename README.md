@@ -181,6 +181,7 @@ There is one command, with subcommands:
 
 | Command | What it does |
 | --- | --- |
+| `orca-box harnesses [--json]` | list the bundled Orca catalog, Linux launch commands and configured images |
 | `orca-box AGENT [ARGS]` | run an agent in the current workspace's box, in that agent's own image |
 | `orca-box login <agent> [args...]` | sign in using the shared home volume, e.g. `orca-box login codex login` |
 | `orca-box archive [--all]` | remove boxes now instead of waiting for idle |
@@ -208,8 +209,8 @@ of that by hand. Set `ORCA_BOX_AUTO_UPDATE=0` (in the environment or
 
 ### The command Orca runs
 
-`orca-box setup` points Orca's own Claude Code, Codex and pi agents at
-orca-box, the same setting as Settings → Agents → <agent> → Command. The
+`orca-box setup` points Orca agents with a built-in recipe or a configured
+image at orca-box, the same setting as Settings → Agents → <agent> → Command. The
 command is a little different on each platform:
 
 | Platform | The command |
@@ -277,25 +278,44 @@ Setup builds that base from
 every agent has in common: Bun, yarn, Git, Python, a compiler, the
 browser and the nested-container tools.
 
-The **agent images** are made from the base, one agent each, from
-[`container/HarnessContainerfile`](container/HarnessContainerfile). So a
-box running Codex has Claude Code in it, and pi in it, and nothing else:
-the image is a good deal smaller than one with all three in it, and an
-agent cannot reach an agent it was not asked for.
+The **built-in agent images** each contain one harness. The first launch of
+`claude`, `codex` or `pi` builds its stage from
+[`container/HarnessContainerfile`](container/HarnessContainerfile). Each harness
+gets its own workspace box. After `orca-box update --agents` rebuilds the
+base, the next launch rebuilds the agent image against it.
 
-- `orca-box claude`, `orca-box codex` and `orca-box pi` run in the image
-  of that agent. The first one builds it (a minute or so); the later
-  ones use it. Each agent has a box of its own in a workspace, because a
-  box runs one image.
-- Everything else — `orca-box bash`, for one — runs in the base image.
-- `orca-box login claude`, `orca-box login codex login` and
-  `orca-box login pi` sign in, in the image of that agent. A bare
-  `orca-box login` opens a shell in the base.
+### Using another Orca harness
 
-The agent images say which base they were made from, so `orca-box update
---agents` (which rebuilds the base) refreshes them: they are built again
-on their next launch, against the new base. Running boxes switch images
-when they are recreated.
+`orca-box harnesses` lists every terminal harness in the bundled Orca release,
+its Linux command, and its image status. `orca-box harnesses --json` includes
+the release tag, source commit, detection aliases, required executables and
+project links. Both commands work offline before setup.
+
+To supply an image for Rovo Dev, create
+`~/.config/orca-box/harnesses.d/rovo.json` with the following content,
+substituting your image reference. On Windows the folder is
+`%APPDATA%\orca-box\harnesses.d`. An explicit `XDG_CONFIG_HOME` takes
+precedence on every platform.
+
+```json
+{ "image": "localhost/orca-rovo:latest" }
+```
+
+Build the image on the orca-box base with the harness installed on the
+container's PATH. Keep the base image's shell and entrypoint so the box
+can manage its workspace and shared home. The engine uses an available
+local image or pulls the configured reference on first use.
+
+`orca-box rovo` now runs `acli rovodev run` inside that image. Both
+`orca-box rovo [args...]` and `orca-box login rovo [args...]` append your
+arguments to that command. Run `orca-box configure-orca` to wire it into
+Orca. Removing the JSON file and rerunning that command restores the prior
+Orca command if it still points to orca-box. An image mapping can also
+override a built-in recipe.
+
+Commands without an image mapping or built-in recipe pass through to the
+base image as typed, including `orca-box bash` and tools you installed in
+the shared home. A bare `orca-box login` opens a shell in the base image.
 
 ### The browser in the image
 

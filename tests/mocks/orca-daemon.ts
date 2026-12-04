@@ -14,14 +14,13 @@ import { createServer } from "node:net";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const AGENTS = ["claude", "codex", "pi"];
-
 // The commands the agents had before orca-box took over. "codex" starts
 // with something of its own, so a test can tell a real change from a no-op.
 const state: Record<string, string> = {
   claude: "",
   codex: "codex --yolo",
   pi: "",
+  rovo: "acli custom",
 };
 
 // The permission mode of each agent. Orca has no permission mode for pi:

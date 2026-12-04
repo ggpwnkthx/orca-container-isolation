@@ -20,7 +20,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CONFIG_FILE_DIR, setConfig, setting } from "./config.ts";
-import { COMMANDS } from "./command.ts";
+import { LEGACY_COMMANDS } from "./command.ts";
 import { appPaths, installOrcaApp, removeApp } from "./app.ts";
 import { findWindowsOrca } from "./windowsapp.ts";
 import {
@@ -38,7 +38,8 @@ import {
   removeBox,
   spawnProgram,
 } from "./engine.ts";
-import { buildBaseImage, HARNESSES, harnessImage } from "./images.ts";
+import { BUILTIN_RECIPES } from "./harnesses.ts";
+import { buildBaseImage, harnessImage } from "./images.ts";
 import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/skill-sync.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
 import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
@@ -206,7 +207,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
   const app = appPaths();
 
   if (options.changeOrca) {
-    say("Resetting Orca's Claude Code, Codex and pi commands");
+    say("Restoring Orca's agent commands");
     try {
       await configure({
         action: "unset",
@@ -233,7 +234,10 @@ export async function uninstall(options: SetupOptions): Promise<void> {
       removeBox(id);
     }
     say(`Removing image ${setting("ORCA_BOX_IMAGE")}`);
-    spawnProgram(engineBinary(), ["rmi", "-f", ...HARNESSES.map(harnessImage), setting("ORCA_BOX_IMAGE")], {
+    const builtImages = BUILTIN_RECIPES.map(harnessImage).filter((image, index) =>
+      imageLabel(image, "orca.harness") === BUILTIN_RECIPES[index]
+    );
+    spawnProgram(engineBinary(), ["rmi", "-f", ...builtImages, setting("ORCA_BOX_IMAGE")], {
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -526,7 +530,7 @@ export async function setup(options: SetupOptions): Promise<void> {
     }
     if (running.pid !== 0) {
       runningFrom = running.appimage;
-      say("Pointing Orca's Claude Code, Codex and pi agents at orca-box");
+      say("Configuring Orca commands for harnesses with images");
       orcaDone = await configureOrca(options.yolo);
       if (!orcaDone) warn("Not all of Orca's settings were changed (see above).");
     } else {
@@ -589,7 +593,7 @@ export function installCommand(bin: string, program: string): void {
 
 /** Take away the command per subcommand older versions installed. */
 function removeLegacyCommands(bin: string): void {
-  for (const command of [...COMMANDS, "lib.sh"]) {
+  for (const command of [...LEGACY_COMMANDS, "lib.sh"]) {
     removeIfThere(join(bin, `orca-box-${command}`));
     removeIfThere(join(bin, `orca-box-${command}.cmd`));
   }
@@ -759,7 +763,7 @@ function appStep(options: SetupOptions, dest: string, runningFrom: string): stri
 function settingsStep(options: SetupOptions, orcaDone: boolean, cmd: string): string {
   if (orcaDone) {
     let text =
-      "Done: Orca's built-in Claude Code, Codex and pi agents now launch\n    through orca-box (see Settings → Agents → Command).";
+      "Done: Orca agents with configured images now launch\n    through orca-box (see Settings → Agents → Command).";
     if (!options.yolo) {
       text +=
         "\n    They still ask for permissions; to stop that, set them to Yolo in\n    Settings → Agents, or rerun with --yolo.";
@@ -769,7 +773,7 @@ function settingsStep(options: SetupOptions, orcaDone: boolean, cmd: string): st
   return (
     `Start Orca, then run:  ${cmd} configure-orca${options.yolo ? " --yolo" : ""}` +
     "\n    (or set each agent's Command in Settings → Agents to" +
-    "\n    orca-box claude / codex / pi)" +
+    "\n    orca-box <harness-id> from the orca-box harnesses listing)" +
     `\n    Optional: add a custom agent '${cmd} bash' for a shell in the box.`
   );
 }

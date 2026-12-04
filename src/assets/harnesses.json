@@ -1,0 +1,568 @@
+{
+  "tag": "v1.4.290",
+  "commit": "5c2e28d1e17ae3f61c89ba78c667e685485e3dab",
+  "harnesses": [
+    {
+      "id": "aider",
+      "name": "Aider",
+      "launch": [
+        "aider"
+      ],
+      "detect": [
+        "aider"
+      ],
+      "requires": [],
+      "homepage": "https://aider.chat/docs/"
+    },
+    {
+      "id": "amp",
+      "name": "Amp",
+      "launch": [
+        "amp"
+      ],
+      "detect": [
+        "amp"
+      ],
+      "requires": [],
+      "homepage": "https://ampcode.com/manual#install"
+    },
+    {
+      "id": "ante",
+      "name": "Ante",
+      "launch": [
+        "ante"
+      ],
+      "detect": [
+        "ante"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/AntigmaLabs/ante-preview"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "launch": [
+        "agy"
+      ],
+      "detect": [
+        "agy"
+      ],
+      "requires": [],
+      "homepage": "https://antigravity.google/docs/getting-started?tab=cli"
+    },
+    {
+      "id": "aug",
+      "name": "Auggie",
+      "launch": [
+        "auggie"
+      ],
+      "detect": [
+        "auggie"
+      ],
+      "requires": [],
+      "homepage": "https://docs.augmentcode.com/cli/overview"
+    },
+    {
+      "id": "autohand",
+      "name": "Autohand Code",
+      "launch": [
+        "autohand"
+      ],
+      "detect": [
+        "autohand"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/autohandai/code-cli"
+    },
+    {
+      "id": "claude",
+      "name": "Claude",
+      "launch": [
+        "claude"
+      ],
+      "detect": [
+        "claude"
+      ],
+      "requires": [],
+      "homepage": "https://code.claude.com/docs"
+    },
+    {
+      "id": "claude-agent-teams",
+      "name": "Claude Agent Teams",
+      "launch": [
+        "orca-ide",
+        "claude-teams"
+      ],
+      "detect": [
+        "orca",
+        "orca-dev",
+        "orca-ide"
+      ],
+      "requires": [
+        "claude"
+      ],
+      "homepage": "https://code.claude.com/docs/en/agent-teams"
+    },
+    {
+      "id": "cline",
+      "name": "Cline",
+      "launch": [
+        "cline"
+      ],
+      "detect": [
+        "cline"
+      ],
+      "requires": [],
+      "homepage": "https://docs.cline.bot/cline-cli/overview"
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy",
+      "launch": [
+        "codebuddy"
+      ],
+      "detect": [
+        "codebuddy",
+        "cbc"
+      ],
+      "requires": [],
+      "homepage": "https://www.codebuddy.ai/cli"
+    },
+    {
+      "id": "codebuff",
+      "name": "Codebuff",
+      "launch": [
+        "codebuff"
+      ],
+      "detect": [
+        "codebuff"
+      ],
+      "requires": [],
+      "homepage": "https://www.codebuff.com/docs/help/quick-start"
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "launch": [
+        "codex"
+      ],
+      "detect": [
+        "codex"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/openai/codex"
+    },
+    {
+      "id": "command-code",
+      "name": "Command Code",
+      "launch": [
+        "command-code",
+        "--trust"
+      ],
+      "detect": [
+        "command-code"
+      ],
+      "requires": [],
+      "homepage": "https://commandcode.ai/docs/quickstart"
+    },
+    {
+      "id": "continue",
+      "name": "Continue",
+      "launch": [
+        "cn"
+      ],
+      "detect": [
+        "cn"
+      ],
+      "requires": [],
+      "homepage": "https://docs.continue.dev/cli/quickstart"
+    },
+    {
+      "id": "copilot",
+      "name": "GitHub Copilot",
+      "launch": [
+        "copilot"
+      ],
+      "detect": [
+        "copilot"
+      ],
+      "requires": [],
+      "homepage": "https://docs.github.com/en/copilot/how-tos/set-up/install-copilot-cli"
+    },
+    {
+      "id": "crush",
+      "name": "Charm",
+      "launch": [
+        "crush"
+      ],
+      "detect": [
+        "crush"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/charmbracelet/crush"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "launch": [
+        "cursor-agent"
+      ],
+      "detect": [
+        "cursor-agent"
+      ],
+      "requires": [],
+      "homepage": "https://cursor.com/cli"
+    },
+    {
+      "id": "devin",
+      "name": "Devin",
+      "launch": [
+        "devin"
+      ],
+      "detect": [
+        "devin"
+      ],
+      "requires": [],
+      "homepage": "https://devin.ai/cli"
+    },
+    {
+      "id": "droid",
+      "name": "Droid",
+      "launch": [
+        "droid"
+      ],
+      "detect": [
+        "droid"
+      ],
+      "requires": [],
+      "homepage": "https://docs.factory.ai/cli/getting-started/quickstart"
+    },
+    {
+      "id": "dsh",
+      "name": "DeepSeek Harness",
+      "launch": [
+        "dsh-tui",
+        "."
+      ],
+      "detect": [
+        "dsh-tui",
+        "dst"
+      ],
+      "requires": [
+        "dsh"
+      ],
+      "homepage": "https://deepseek-harness.github.io/deepseek-harness/"
+    },
+    {
+      "id": "freebuff",
+      "name": "Freebuff",
+      "launch": [
+        "freebuff"
+      ],
+      "detect": [
+        "freebuff"
+      ],
+      "requires": [],
+      "homepage": "https://freebuff.com/cli"
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "launch": [
+        "goose"
+      ],
+      "detect": [
+        "goose"
+      ],
+      "requires": [],
+      "homepage": "https://goose-docs.ai/docs/quickstart/"
+    },
+    {
+      "id": "grok",
+      "name": "Grok",
+      "launch": [
+        "grok"
+      ],
+      "detect": [
+        "grok"
+      ],
+      "requires": [],
+      "homepage": "https://x.ai/cli"
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "launch": [
+        "hermes",
+        "--tui"
+      ],
+      "detect": [
+        "hermes"
+      ],
+      "requires": [],
+      "homepage": "https://hermes-agent.nousresearch.com/docs/"
+    },
+    {
+      "id": "jcode",
+      "name": "Jcode",
+      "launch": [
+        "jcode"
+      ],
+      "detect": [
+        "jcode"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/1jehuang/jcode"
+    },
+    {
+      "id": "kilo",
+      "name": "Kilocode",
+      "launch": [
+        "kilo"
+      ],
+      "detect": [
+        "kilo"
+      ],
+      "requires": [],
+      "homepage": "https://kilo.ai/docs/cli"
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi",
+      "launch": [
+        "kimi"
+      ],
+      "detect": [
+        "kimi",
+        "kimi-code"
+      ],
+      "requires": [],
+      "homepage": "https://www.kimi.com/code/docs/en/kimi-code-cli/getting-started.html"
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro",
+      "launch": [
+        "kiro-cli",
+        "chat",
+        "--tui"
+      ],
+      "detect": [
+        "kiro-cli"
+      ],
+      "requires": [],
+      "homepage": "https://kiro.dev/docs/cli/"
+    },
+    {
+      "id": "mimo-code",
+      "name": "MiMo Code",
+      "launch": [
+        "mimo"
+      ],
+      "detect": [
+        "mimo"
+      ],
+      "requires": [],
+      "homepage": "https://mimo.xiaomi.com/coder"
+    },
+    {
+      "id": "mistral-vibe",
+      "name": "Mistral Vibe",
+      "launch": [
+        "vibe"
+      ],
+      "detect": [
+        "vibe",
+        "mistral-vibe"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/mistralai/mistral-vibe"
+    },
+    {
+      "id": "muse",
+      "name": "Muse",
+      "launch": [
+        "muse",
+        "--trust-workspace"
+      ],
+      "detect": [
+        "muse"
+      ],
+      "requires": [],
+      "homepage": "https://dev.meta.ai/docs/muse-code"
+    },
+    {
+      "id": "omp",
+      "name": "OMP",
+      "launch": [
+        "omp"
+      ],
+      "detect": [
+        "omp"
+      ],
+      "requires": [],
+      "homepage": "https://omp.sh"
+    },
+    {
+      "id": "openclaude",
+      "name": "OpenClaude",
+      "launch": [
+        "openclaude"
+      ],
+      "detect": [
+        "openclaude"
+      ],
+      "requires": [],
+      "homepage": "https://openclaude.gitlawb.com/"
+    },
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "launch": [
+        "openclaw"
+      ],
+      "detect": [
+        "openclaw"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/openclaw/openclaw"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "launch": [
+        "opencode"
+      ],
+      "detect": [
+        "opencode"
+      ],
+      "requires": [],
+      "homepage": "https://opencode.ai/docs/cli/"
+    },
+    {
+      "id": "opencode2",
+      "name": "OpenCode 2",
+      "launch": [
+        "opencode2",
+        "--standalone"
+      ],
+      "detect": [
+        "opencode2"
+      ],
+      "requires": [],
+      "homepage": "https://opencode.ai/v2/docs/"
+    },
+    {
+      "id": "pi",
+      "name": "Pi",
+      "launch": [
+        "pi"
+      ],
+      "detect": [
+        "pi"
+      ],
+      "requires": [],
+      "homepage": "https://pi.dev"
+    },
+    {
+      "id": "prime-agent",
+      "name": "Prime Agent",
+      "launch": [
+        "prime-agent"
+      ],
+      "detect": [
+        "prime-agent"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/PrimeIntellect-ai/prime-agent"
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder CLI",
+      "launch": [
+        "qodercli"
+      ],
+      "detect": [
+        "qodercli",
+        "qoder"
+      ],
+      "requires": [],
+      "homepage": "https://docs.qoder.com/cli/overview"
+    },
+    {
+      "id": "qoder-cn",
+      "name": "Qoder CLI China",
+      "launch": [
+        "qoderclicn"
+      ],
+      "detect": [
+        "qoderclicn",
+        "qodercn"
+      ],
+      "requires": [],
+      "homepage": "https://docs.qoder.cn/cli/overview"
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "launch": [
+        "qwen"
+      ],
+      "detect": [
+        "qwen"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/QwenLM/qwen-code"
+    },
+    {
+      "id": "reasonix",
+      "name": "Reasonix",
+      "launch": [
+        "reasonix"
+      ],
+      "detect": [
+        "reasonix"
+      ],
+      "requires": [],
+      "homepage": "https://github.com/esengine/DeepSeek-Reasonix"
+    },
+    {
+      "id": "rovo",
+      "name": "Rovo Dev",
+      "launch": [
+        "acli",
+        "rovodev",
+        "run"
+      ],
+      "detect": [
+        "acli"
+      ],
+      "requires": [],
+      "homepage": "https://support.atlassian.com/rovo/docs/install-and-run-rovo-dev-cli-on-your-device/"
+    },
+    {
+      "id": "trae",
+      "name": "Trae",
+      "launch": [
+        "traecli"
+      ],
+      "detect": [
+        "traecli"
+      ],
+      "requires": [],
+      "homepage": "https://docs.trae.cn/cli_get-started-with-trae-cli"
+    },
+    {
+      "id": "zcode",
+      "name": "ZCode",
+      "launch": [
+        "zcode"
+      ],
+      "detect": [
+        "zcode"
+      ],
+      "requires": [],
+      "homepage": "https://zcode.z.ai/en/docs"
+    }
+  ]
+}

@@ -521,7 +521,7 @@ export function userArgs(): string[] {
  * Only Docker needs this, and only when that user isn't the image's
  * UID 1000.
  */
-export function prepareHome(): void {
+export function prepareHome(image: string): void {
   const volume = setting("ORCA_BOX_HOME_VOLUME");
   let owner: string;
   switch (engineMode()) {
@@ -550,7 +550,7 @@ export function prepareHome(): void {
       "0:0",
       "-v",
       `${volume}:/home/node`,
-      setting("ORCA_BOX_IMAGE"),
+      image,
       "sh",
       "-c",
       '[ "$(stat -c %u:%g /home/node)" = "$1" ] || chown -R "$1" /home/node',

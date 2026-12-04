@@ -340,16 +340,19 @@ describe("the images", () => {
     }
   });
 
-  test("only the agents have an image of their own", async () => {
-    const { isHarness, HARNESSES } = await import("../src/lib/images.ts");
-    expect([...HARNESSES]).toEqual(["claude", "codex", "pi"]);
-    expect(isHarness("claude")).toBe(true);
-    expect(isHarness("codex")).toBe(true);
-    expect(isHarness("pi")).toBe(true);
-    // Everything else runs in the base image.
-    expect(isHarness("bash")).toBe(false);
-    expect(isHarness("")).toBe(false);
-    expect(isHarness(undefined)).toBe(false);
+  test("the offline catalog lists Orca commands independently of image support", () => {
+    const result = run(["harnesses", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.log).toBe("");
+    const catalog = JSON.parse(result.output);
+    expect(catalog.tag).toMatch(/^v[0-9]/);
+    expect(catalog.commit).toMatch(/^[a-f0-9]{40}$/);
+    expect(catalog.harnesses.filter((h: { recipe?: string }) => h.recipe)
+      .map((h: { id: string }) => h.id)).toEqual(["claude", "codex", "pi"]);
+    expect(catalog.harnesses).toContainEqual(expect.objectContaining({
+      id: "rovo", detect: ["acli"], launch: ["acli", "rovodev", "run"],
+    }));
+    expect(run(["harnesses"]).output).toMatch(/rovo +acli rovodev run +needs image/);
   });
 });
 
@@ -491,6 +494,46 @@ function engineLog(result: {
 }
 
 describe("running a box", () => {
+  test("a supplied image uses the catalog command for workspace and login launches", () => {
+    const config = join(work, "rovo-config");
+    const dir = join(config, "orca-box", "harnesses.d");
+    mkdirSync(dir, { recursive: true });
+    const image = "localhost/rovo:test";
+    writeFileSync(join(dir, "rovo.json"), JSON.stringify({ image }));
+    const env = { XDG_CONFIG_HOME: config, FAKE_EXISTING: "0" };
+
+    const launch = run(["rovo", "--help"], env);
+    expect(launch.code).toBe(0);
+    expect(launch.log).toContain(`${image} bash -c`);
+    expect(launch.log).toMatch(/--name orca-[^ ]+-rovo-[a-f0-9]+ /);
+    expect(launch.log).toContain(" acli rovodev run --help");
+    expect(launch.log).not.toContain("PODMAN build");
+    const login = run(["login", "rovo", "one argument"], { ...env, FAKE_IMAGE_MISSING: "1" });
+    expect(login.code).toBe(0);
+    expect(login.log).toContain(`PODMAN pull ${image}`);
+    expect(login.log).toContain(`-it ${image} acli rovodev run one argument`);
+
+    const ordinary = run(["acli", "jira"], env);
+    expect(ordinary.code).toBe(0);
+    expect(ordinary.log).toContain("localhost/orca-agents:latest bash -c");
+    expect(ordinary.log).toContain(" acli jira");
+    expect(ordinary.log).not.toContain(image);
+    const unconfigured = run(["login", "rovo"], { XDG_CONFIG_HOME: join(work, "empty-config") });
+    expect(unconfigured.log).toContain("-it localhost/orca-agents:latest rovo");
+  });
+
+  test("invalid image mappings report the file before running an image", () => {
+    const config = join(work, "invalid-config");
+    const dir = join(config, "orca-box", "harnesses.d");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, "rovo.json");
+    writeFileSync(path, '{"image":"--help"}');
+    const bad = run(["login", "rovo"], { XDG_CONFIG_HOME: config });
+    expect(bad.code).not.toBe(0);
+    expect(bad.output).toContain(path);
+    expect(bad.log).not.toContain("PODMAN run");
+  });
+
   test("the mock engine runs", () => {
     // The program starts the engine by name; the mock has to work.
     const log = join(work, "mock.log");
@@ -985,6 +1028,25 @@ describe("talking to Orca", () => {
       const unsetOut = new TextDecoder().decode(unset.stdout);
       expect(unsetOut).toContain("codex --yolo");
     });
+  });
+
+  test("adding and removing an image configures and restores only that extra agent", async () => {
+    const config = join(work, "orca-extra-config");
+    const dir = join(config, "orca-box", "harnesses.d");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "rovo.json");
+    writeFileSync(file, '{"image":"localhost/rovo:test"}');
+    await withMockOrca("extra", async (configure) => {
+      const set = configure([]);
+      expect(set.exitCode).toBe(0);
+      expect(new TextDecoder().decode(set.stdout)).toContain("orca-box rovo");
+      expect(new TextDecoder().decode(set.stdout)).not.toContain("orca-box kiro");
+      rmSync(file);
+      const restored = configure([]);
+      expect(restored.exitCode).toBe(0);
+      expect(new TextDecoder().decode(restored.stdout)).toContain("orca-box rovo -> acli custom");
+      expect(new TextDecoder().decode(configure(["--unset"]).stdout)).not.toContain("rovo");
+    }, { XDG_CONFIG_HOME: config });
   });
 
   test("yolo is set where Orca has a permission mode for the agent", async () => {

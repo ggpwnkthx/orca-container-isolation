@@ -59,6 +59,15 @@ install alongside it.
 - Comment the *why*, not the *what*.
 - User-facing text goes to stdout; diagnostics go to stderr.
 
+## Refreshing the harness catalog
+
+`bun run sync:harnesses v1.4.290` regenerates `src/assets/harnesses.json`
+from that Orca release. Substitute the new release tag to update it. The
+generator reads Orca's Linux launch commands from its shared TypeScript
+catalog and records the resolved commit. Review and commit the JSON with
+the change. Normal builds and launches use the checked-in snapshot offline.
+Built-in image stages are selected in `src/lib/harnesses.ts`.
+
 ## Making a release
 
 ```sh

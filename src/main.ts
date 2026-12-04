@@ -7,6 +7,7 @@
 
 import { join } from "node:path";
 import { CONFIG_FILE_DIR, loadConfig } from "./lib/config.ts";
+import { catalogTag, catalogCommit, listHarnesses } from "./lib/harnesses.ts";
 import { initEngine } from "./lib/engine.ts";
 import { archive, login, runAgent } from "./lib/box.ts";
 import { configure } from "./lib/orca.ts";
@@ -32,6 +33,7 @@ in the same worktree, and deletes itself after ORCA_BOX_IDLE_SECONDS
 (default 120) with nothing running in it.
 
   orca-box <agent> [args...]   run an agent (claude, codex, pi, bash, ...)
+  orca-box harnesses            list Orca harnesses and their image support
   orca-box setup               install or update orca-box and set up Orca
   orca-box update              update orca-box from its GitHub Releases
   orca-box archive             remove agent boxes now
@@ -40,8 +42,8 @@ in the same worktree, and deletes itself after ORCA_BOX_IDLE_SECONDS
   orca-box install-orca        install or update the Orca app
   orca-box <command> --help    more about a command
 
-Set as the Command of Orca's Claude Code, Codex and pi agents (see
-orca-box configure-orca), or use as a custom agent: orca-box claude ...
+Use orca-box configure-orca to set the Command for harnesses with images,
+or set a custom agent command such as orca-box claude.
 Works both in Orca's terminal tabs and for the background jobs Orca runs
 through the same command (model lists, chat, commit messages).
 
@@ -70,6 +72,11 @@ box with no host files at all; from another folder under ~, just that folder.
 orca-box checks for an update at most once an hour, in the background
 (ORCA_BOX_AUTO_UPDATE=0 to turn that off).
 `,
+  harnesses: `orca-box harnesses [--json] — show the bundled Orca catalog and image support.
+The listing works offline. A built-in recipe builds on first use. To supply
+an image, set the image field in harnesses.d/<id>.json in the orca-box
+config folder. Run orca-box configure-orca to apply the mapping in Orca.
+`,
   archive: `orca-box archive — remove agent boxes right away instead of waiting for
 them to go idle.
 
@@ -81,7 +88,7 @@ Optional as Orca's Archive Script; boxes also remove themselves when idle.
 Only touches containers made from the orca-agents image or carrying the
 orca.worktree label, never your other containers.
 `,
-  login: `orca-box login — sign in to Claude Code, Codex and pi once, for every box.
+  login: `orca-box login — sign in to a harness once, for every box.
 
   orca-box login                open a shell in the shared base image
   orca-box login claude         start Claude Code, to sign in
@@ -94,10 +101,10 @@ container mounts. This one-off container uses the host network so browser
 logins that call back to localhost (e.g. Codex on port 1455) work; your
 workspace boxes keep their own isolated network.
 `,
-  "configure-orca": `orca-box configure-orca — point Orca's built-in Claude Code, Codex and pi
-agents at orca-box, so launching them from Orca runs them in a box.
+  "configure-orca": `orca-box configure-orca — point Orca's harnesses with built-in recipes
+or user-configured images at orca-box.
 
-  orca-box configure-orca           set the command for claude, codex, pi
+  orca-box configure-orca           set commands for harnesses with images
   orca-box configure-orca --yolo    also set those agents' permissions to
                                     "Yolo" (safe here: the box is the limit)
   orca-box configure-orca --unset   put back the commands these agents had
@@ -345,6 +352,22 @@ async function main(): Promise<void> {
   // the agent.
   if (name === "help") usage("help");
   if (name !== "run" && (args[0] === "-h" || args[0] === "--help")) usage(name);
+
+  if (name === "harnesses") {
+    if (args.length && (args.length !== 1 || args[0] !== "--json")) unknown(args.join(" "));
+    const harnesses = listHarnesses();
+    if (args.length) {
+      plain(JSON.stringify({ tag: catalogTag, commit: catalogCommit, harnesses }, null, 2));
+    } else {
+      plain(`Orca ${catalogTag} · ${harnesses.length} terminal harnesses`);
+      plain(`${"ID".padEnd(20)} ${"LINUX COMMAND".padEnd(30)} IMAGE`);
+      for (const harness of harnesses) {
+        const image = harness.image ?? (harness.recipe ? "built-in recipe" : "needs image");
+        plain(`${harness.id.padEnd(20)} ${harness.launch.join(" ").padEnd(30)} ${image}`);
+      }
+    }
+    return;
+  }
 
   // A copy that has not been set up yet sets itself up first, and then
   // does what was asked.

@@ -41,7 +41,7 @@ import {
   userArgs,
   worktreeOf,
 } from "./engine.ts";
-import { isHarness, launchImage } from "./images.ts";
+import { resolveLaunch } from "./images.ts";
 import { skillSyncScript } from "../assets/skill-sync.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
@@ -767,7 +767,8 @@ export async function runAgent(args: string[]): Promise<void> {
   }
 
   initEngine();
-  const image = launchImage(args[0]);
+  const { image, box, argv } = resolveLaunch(args);
+  const target = resolveTarget();
 
   // Orca runs the agent command in two ways: in a terminal tab
   // (interactive), and in the background for model lists, chat and commit
@@ -804,7 +805,6 @@ export async function runAgent(args: string[]): Promise<void> {
     if (path && !existsSync(path)) removeBox(id);
   }
 
-  const target = resolveTarget();
   if (target.worktree && !isShareableOnMac(target.worktree)) {
     warn(
       `${target.worktree} is in a folder Docker Desktop doesn't share with its virtual\n` +
@@ -862,12 +862,12 @@ export async function runAgent(args: string[]): Promise<void> {
   // a box runs one image, and a box made with one image is not the box
   // for another.
   const workspace = target.worktree ? boxName(target.worktree) : "scratch";
-  const name = `${workspace}-${isHarness(args[0]) ? args[0] : "base"}`;
+  const name = `${workspace}-${box}`;
   const tmpDir = `/home/node/.tmp/${name}`;
   if (nested) common.push(...nestedArgs(name));
 
   if (!target.worktree) {
-    prepareHome();
+    prepareHome(image);
     const proc = spawnEngine(
       [
         "run",
@@ -892,7 +892,7 @@ export async function runAgent(args: string[]): Promise<void> {
         "_",
         skillSync,
         containerPath(homedir()),
-        ...args,
+        ...argv,
       ],
       { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
       gh.vars,
@@ -907,7 +907,7 @@ export async function runAgent(args: string[]): Promise<void> {
     ];
     const git = gitMounts(target, gitMode);
     mounts.push(...git.mounts);
-    prepareHome();
+    prepareHome(image);
     const proc = spawnEngine(
       [
         "run",
@@ -967,6 +967,7 @@ export async function runAgent(args: string[]): Promise<void> {
   const token = `${process.pid}-${randomBytes(4).toString("hex")}`;
 
   let state = boxState(name);
+
   if (!canReuseBox(name, state, token)) {
     const got = await lock.acquire(lockTimeout);
     if (got) {
@@ -1069,7 +1070,7 @@ export async function runAgent(args: string[]): Promise<void> {
       // A browser the home folder has, for the images that have none.
       ...homeBrowserEnv(name, image),
       name,
-      ...agentExecArgs(token, args),
+      ...agentExecArgs(token, argv),
     ],
     { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
   );
@@ -1144,14 +1145,14 @@ export function archive(all: boolean): void {
 
 /** Open a shell in the box, to sign in to the agents. */
 export async function login(args: string[]): Promise<void> {
-  const image = launchImage(args[0]);
+  const { image, argv } = resolveLaunch(args);
   if (args.length === 0) {
     // The base image has no agent in it, so a shell there cannot sign
     // in to one: say how.
     plain("Sign in with: orca-box login claude | orca-box login codex login | orca-box login pi");
     plain("This shell is the base image, which has no agent in it.");
   }
-  prepareHome();
+  prepareHome(image);
   const gh = ghMounts();
   const shm = setting("ORCA_BOX_SHM_SIZE");
   const common = [
@@ -1178,11 +1179,11 @@ export async function login(args: string[]): Promise<void> {
   // listens on port 1455). Some engines don't have it -- Docker Desktop
   // on macOS only with its host-networking option turned on -- so the
   // login box falls back to the ordinary network.
-  let code = await runLogin(image, common, ["--network=host"], args, gh.vars);
+  let code = await runLogin(image, common, ["--network=host"], argv, gh.vars);
   if (code === null) {
     plain("This engine doesn't have the host network; logging in without it.");
     plain("    A browser login that calls back to localhost may not finish.");
-    code = await runLogin(image, common, [], args, gh.vars);
+    code = await runLogin(image, common, [], argv, gh.vars);
   }
   process.exit(code ?? 0);
 }

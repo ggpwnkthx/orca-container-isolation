@@ -6,8 +6,8 @@
  * agent to run in the box.
  */
 
-/** The subcommands the program knows. */
-export const COMMANDS = [
+/** Older installs created an orca-box-<command> launcher for each of these. */
+export const LEGACY_COMMANDS = [
   "setup",
   "update",
   "archive",
@@ -15,6 +15,8 @@ export const COMMANDS = [
   "configure-orca",
   "install-orca",
 ] as const;
+
+const COMMANDS = [...LEGACY_COMMANDS, "harnesses"] as const;
 
 export type CommandName = (typeof COMMANDS)[number] | "run" | "help";
 
