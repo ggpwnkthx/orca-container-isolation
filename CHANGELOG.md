@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.5]
+
 ### Fixed
 - `orca-box setup --update` can build the shared base image in Docker
   when the builder restricts namespace creation. The build still checks
