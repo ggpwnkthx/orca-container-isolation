@@ -917,6 +917,209 @@ describe("running a box", () => {
   });
 });
 
+describe("Orca's chat and bots", () => {
+  /** A folder standing in for Orca's user data, and what a chat launch names in it. */
+  function orcaData(): {
+    data: string;
+    chat: string;
+    extension: string;
+    probes: string;
+    scratch: string;
+    botTools: string;
+  } {
+    const data = join(work, "orca-data");
+    const chat = join(data, "pi-native-chat");
+    mkdirSync(chat, { recursive: true });
+    const extension = join(chat, "orca-background-work.ts");
+    writeFileSync(extension, "export default function () {}\n");
+    return {
+      data,
+      chat,
+      extension,
+      probes: join(chat, "probes", "1234-abcd"),
+      scratch: join(data, "chat-scratch", "0123456789abcdef0123456789abcdef"),
+      botTools: join(data, "orca-bot-tools.ts"),
+    };
+  }
+
+  /** How a host folder is mounted in the box: its options, or null when it is not. */
+  function mountOf(log: string, src: string): string | null {
+    const needle = `-v ${src}:${containerPath(src)}`;
+    const at = log.indexOf(needle);
+    if (at < 0) return null;
+    const rest = log.slice(at + needle.length);
+    if (!rest.startsWith(":")) return "";
+    const end = rest.indexOf(" ");
+    return end < 0 ? rest.slice(1) : rest.slice(1, end);
+  }
+
+  /** A chat launch: pi in RPC mode, with Orca's bridge extension. */
+  function chatArgs(extension: string): string[] {
+    return ["pi", "--mode", "rpc", "--extension", extension];
+  }
+
+  /** The chat mounts a box made for this Orca data folder has, as the box sees them. */
+  function chatMounts(data: string): string {
+    return ["pi-native-chat", "chat-scratch", "acp-instructions"]
+      .map((name) => containerPath(join(data, name)))
+      .join("|");
+  }
+
+  test("a chat launch mounts what Orca's launch names", () => {
+    const { data, chat, extension } = orcaData();
+    const result = run(chatArgs(extension), {
+      FAKE_EXISTING: "0",
+      ORCA_USER_DATA_PATH: data,
+    });
+    const log = engineLog(result);
+    // The extension is on pi's command line, at the path it has on the
+    // host: without the mount pi exits before it starts.
+    expect(log).toContain(`--extension ${containerPath(extension)}`);
+    // The folder it is in is shared both ways: Orca writes probes into
+    // it, and pi's bridge answers them by deleting them.
+    const opts = mountOf(log, chat);
+    expect(opts).not.toBeNull();
+    expect(opts).not.toContain("ro");
+    // The chat's own folders are made and shared, so a chat that starts
+    // later finds its files in the box as well.
+    expect(mountOf(log, join(data, "chat-scratch"))).not.toBeNull();
+    expect(mountOf(log, join(data, "acp-instructions"))).toContain("ro");
+    expect(existsSync(join(data, "chat-scratch"))).toBe(true);
+    // And nothing else of Orca's: not its settings, journal or accounts.
+    expect(mountOf(log, data)).toBeNull();
+    expect(log).toContain("--label orca.chat=1");
+  });
+
+  test("the variables Orca sets are passed on, by name", () => {
+    const { data, extension, probes, scratch } = orcaData();
+    const tools = JSON.stringify({ relay: { url: "http://127.0.0.1:9/mcp" } });
+    const result = run(chatArgs(extension), {
+      FAKE_EXISTING: "0",
+      ORCA_USER_DATA_PATH: data,
+      ORCA_PI_BACKGROUND_WORK_DIR: probes,
+      ORCA_CHAT_SCRATCH_DIR: scratch,
+      ORCA_PI_BOT_TOOLS: tools,
+    });
+    const log = engineLog(result);
+    // The bridge answers nothing without its folder, so the variable has
+    // to reach pi in the box.
+    expect(log).toContain("-e ORCA_PI_BACKGROUND_WORK_DIR");
+    expect(log).toContain("-e ORCA_CHAT_SCRATCH_DIR");
+    expect(log).toContain("-e ORCA_PI_BOT_TOOLS");
+    // The values come from the engine's own environment: a bot's tools
+    // may hold credentials, and a command line can be read by anyone.
+    expect(log).not.toContain(tools);
+    expect(result.envLog).toContain(`ORCA_PI_BACKGROUND_WORK_DIR=${containerPath(probes)}`);
+    expect(result.envLog).toContain(`ORCA_CHAT_SCRATCH_DIR=${containerPath(scratch)}`);
+    expect(result.envLog).toContain(`ORCA_PI_BOT_TOOLS=${tools}`);
+  });
+
+  test("an ordinary launch shares nothing of Orca's", () => {
+    const { data, chat } = orcaData();
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_USER_DATA_PATH: data });
+    expect(mountOf(result.log, chat)).toBeNull();
+    expect(result.log).toContain("--label orca.chat=0");
+  });
+
+  test("a box made without the chat folders is replaced for a chat", () => {
+    const { data, extension } = orcaData();
+    // The box is already running, and was made before this: pi would not
+    // find its extension in it, and exits when it does not.
+    const result = run(chatArgs(extension), {
+      FAKE_EXISTING: "1",
+      FAKE_CHAT: "0",
+      ORCA_USER_DATA_PATH: data,
+    });
+    expect(result.output).toContain("does not have what this chat needs");
+    expect(engineLog(result)).toContain("PODMAN run -d");
+    expect(engineLog(result)).toContain("--label orca.chat=1");
+  });
+
+  test("a box that has them is kept", () => {
+    const { data, extension } = orcaData();
+    const result = run(chatArgs(extension), {
+      FAKE_EXISTING: "1",
+      FAKE_CHAT: "1",
+      FAKE_CHAT_MOUNTS: chatMounts(data),
+      ORCA_USER_DATA_PATH: data,
+    });
+    expect(result.output).not.toContain("does not have what this chat needs");
+    expect(result.log).not.toContain("PODMAN run -d");
+  });
+
+  test("a box without a file this launch names is replaced", () => {
+    // A bot's tools extension is written the first time a bot with tools
+    // starts, which can be after the box was made. A box cannot be given
+    // a mount once it is running.
+    const { data, extension, botTools } = orcaData();
+    writeFileSync(botTools, "export default function () {}\n");
+    const result = run([...chatArgs(extension), "--extension", botTools], {
+      FAKE_EXISTING: "1",
+      FAKE_CHAT: "1",
+      FAKE_CHAT_MOUNTS: chatMounts(data),
+      ORCA_USER_DATA_PATH: data,
+    });
+    expect(result.output).toContain("does not have what this chat needs");
+    expect(engineLog(result)).toContain("PODMAN run -d");
+    expect(mountOf(engineLog(result), botTools)).toContain("ro");
+  });
+
+  test("a folder the box already sees is not mounted twice", async () => {
+    const { chatLaunch } = await import("../src/lib/chat.ts");
+    const { data, extension } = orcaData();
+    const inWorktree = join(repo, "skills");
+    mkdirSync(inWorktree, { recursive: true });
+    const before = process.env.ORCA_USER_DATA_PATH;
+    process.env.ORCA_USER_DATA_PATH = data;
+    try {
+      const launch = chatLaunch(["pi", "--extension", extension, "--skill", inWorktree], [repo]);
+      expect(launch.wanted).toBe(true);
+      expect(launch.mounts.join(" ")).not.toContain(inWorktree);
+      // Both spellings of a flag are read, and the arguments are left as
+      // they are on the platforms where the box sees the host's paths.
+      const withValue = chatLaunch(["pi", `--extension=${extension}`], []);
+      expect(withValue.argv).toEqual(["pi", `--extension=${containerPath(extension)}`]);
+    } finally {
+      if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
+      else process.env.ORCA_USER_DATA_PATH = before;
+    }
+  });
+
+  test("a chat that resumes says the box is not given the session", () => {
+    const { data, extension } = orcaData();
+    const session = join(home, ".pi", "agent", "sessions", "a-session.jsonl");
+    mkdirSync(join(home, ".pi", "agent", "sessions"), { recursive: true });
+    writeFileSync(session, "{}\n");
+    const result = run([...chatArgs(extension), "--session", session], {
+      FAKE_EXISTING: "0",
+      ORCA_USER_DATA_PATH: data,
+    });
+    expect(result.output).toContain("resuming a chat");
+    // Not shared: one file per chat would mean remaking the box for each.
+    expect(mountOf(engineLog(result), session)).toBeNull();
+  });
+
+  test("an extension of the user's own is not a chat launch", async () => {
+    const { chatLaunch } = await import("../src/lib/chat.ts");
+    const { data } = orcaData();
+    const own = join(work, "my-extension.ts");
+    writeFileSync(own, "export default function () {}\n");
+    const before = process.env.ORCA_USER_DATA_PATH;
+    process.env.ORCA_USER_DATA_PATH = data;
+    try {
+      // Nothing of Orca's is named, so nothing of Orca's is shared, and
+      // no running box is replaced for it.
+      const launch = chatLaunch(["pi", "--extension", own], []);
+      expect(launch.wanted).toBe(false);
+      expect(launch.mounts).toEqual([]);
+      expect(launch.argv).toEqual(["pi", "--extension", own]);
+    } finally {
+      if (before === undefined) delete process.env.ORCA_USER_DATA_PATH;
+      else process.env.ORCA_USER_DATA_PATH = before;
+    }
+  });
+});
+
 describe("the host's gh", () => {
   test("gh is found where it is installed, not only on the PATH", () => {
     // GH_PATH is the variable gh itself uses to say where it is.

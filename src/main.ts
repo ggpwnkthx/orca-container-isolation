@@ -65,6 +65,15 @@ What the container can see:
     token \`gh auth token\` gives on the host is passed in the environment.
     Whoever runs in the box can read that token, so only turn this on
     when you want that.
+  - when Orca starts the agent itself for a chat or a bot, the files that
+    launch names: its bridge extension and the probes it writes for pi to
+    answer, the chat's scratch folder and instructions, a bot's tools
+    extension, and any skill folder on the command line. Nothing else of
+    Orca's is shared: not its settings, journal or accounts. A box cannot
+    be given a mount once it is running, so a box that does not have what
+    a chat's launch names is replaced, which stops agents running in it.
+    A chat that resumes one of the host's sessions is not given it, and
+    says so.
 It cannot see the rest of your home directory, ~/.ssh, or other repos.
 Run outside a repo (from ~, a ~/.dotdir or outside ~), it gets a throwaway
 box with no host files at all; from another folder under ~, just that folder.

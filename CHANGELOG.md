@@ -7,6 +7,29 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Orca's native chat and its bots start in the boxes. For those Orca
+  runs the agent itself (`orca-box pi --mode rpc …`) and hands pi files
+  of its own: a bridge extension that answers its idle probe, a bot's
+  tools, the chat's instructions and scratch folder, and a skill folder.
+  A box sees none of them, and pi exits when an `--extension` file is
+  not there, so a chat never started. A chat launch now mounts what
+  Orca's launch names, at the path it has on the host, and passes on the
+  variables that name those files (`ORCA_PI_BACKGROUND_WORK_DIR`,
+  `ORCA_CHAT_SCRATCH_DIR`, `ORCA_PI_BOT_TOOLS`) by name, so their values
+  are not on the command line. Nothing else of Orca's is shared: not its
+  settings, journal or accounts. A box cannot be given a mount once it
+  is running, so a box that does not have what a chat's launch names is
+  replaced, which stops agents running in it. An ordinary launch -- pi
+  with an extension of your own in a terminal -- is left as it was.
+
+  Two things a chat still cannot do in a box: pi keeps the box's own
+  `~/.pi/agent`, so a chat's transcript stays in the box, Orca cannot
+  read it back, and a chat that resumes one of the host's sessions
+  (`--session`, `--fork`) is not given it and says so; and a bot's HTTP
+  tools are Orca's loopback relay, which the box's own network cannot
+  reach.
+
 ## [1.10.5]
 
 ### Fixed

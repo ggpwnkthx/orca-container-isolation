@@ -256,6 +256,35 @@ image (see [The image](#the-image) below). The box sees:
 
 It cannot see the rest of your home directory, `~/.ssh`, or other repos.
 
+When Orca starts an agent itself -- its native chat and its bots, which
+run `orca-box pi --mode rpc …` and talk JSON over pipes -- the launch
+names files of Orca's own, and a box made without them cannot start it:
+pi exits when an `--extension` file is not there. So a chat launch shares
+what that launch names, at the path it has on the host:
+
+- Orca's `pi-native-chat` folder, read-write: the bridge extension that
+  answers Orca's idle probe, and the probes themselves, which Orca writes
+  and pi deletes
+- Orca's `chat-scratch` folder, read-write, and its `acp-instructions`
+  folder, read-only
+- a bot's tools extension, and any skill folder on the command line that
+  the box does not already see
+
+The variables that name those files (`ORCA_PI_BACKGROUND_WORK_DIR`,
+`ORCA_CHAT_SCRATCH_DIR`, `ORCA_PI_BOT_TOOLS`) are passed on by name, so
+their values are not on the command line. Nothing else of Orca's is
+shared: not its settings, its journal or its accounts, which live in the
+same folder. A box cannot be given a mount once it is running, so a box
+that does not have what a chat's launch names -- a box made before this,
+or one made before a bot's tools were written -- is replaced, which stops
+agents running in it.
+
+Two things a chat still cannot do in a box: pi keeps the box's own
+`~/.pi/agent`, so a chat's transcript stays in the box, Orca cannot read
+it back, and a chat that resumes one of the host's sessions (`--session`,
+`--fork`) is not given it and says so; and a bot's HTTP tools are Orca's
+loopback relay, which the box's own network cannot reach.
+
 Run outside a repo, a box sees less. From your home folder itself, a
 `~/.dotdir`, or anywhere outside your home, it gets a throwaway box with
 no host files at all. From any other folder under your home, it sees

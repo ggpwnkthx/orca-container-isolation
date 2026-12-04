@@ -16,6 +16,9 @@
  *   FAKE_GIT        the git mode of the existing box (ro/rw)
  *   FAKE_GH         whether the existing box has the gh credentials (0/1)
  *   FAKE_NESTED     whether the existing box has nested containers (0/1)
+ *   FAKE_CHAT       whether the existing box has Orca's chat folders (0/1)
+ *   FAKE_CHAT_MOUNTS  the chat mounts the existing box was made with,
+ *                      as the box sees them, joined with |
  *   FAKE_IMAGE_NESTED  whether the image was built with Podman in it (0/1)
  *                      (only for an image that was not built here)
  *   FAKE_EXEC_FAILURE  "stale" for an OCI runtime that stopped the box,
@@ -44,7 +47,8 @@ if (envLog) {
   try {
     appendFileSync(
       envLog,
-      `GH_TOKEN=${process.env.GH_TOKEN ?? ""} GH_HOST=${process.env.GH_HOST ?? ""} GH_ENTERPRISE_TOKEN=${process.env.GH_ENTERPRISE_TOKEN ?? ""}\n`,
+      `GH_TOKEN=${process.env.GH_TOKEN ?? ""} GH_HOST=${process.env.GH_HOST ?? ""} GH_ENTERPRISE_TOKEN=${process.env.GH_ENTERPRISE_TOKEN ?? ""}\n` +
+        `ORCA_PI_BACKGROUND_WORK_DIR=${process.env.ORCA_PI_BACKGROUND_WORK_DIR ?? ""} ORCA_CHAT_SCRATCH_DIR=${process.env.ORCA_CHAT_SCRATCH_DIR ?? ""} ORCA_PI_BOT_TOOLS=${process.env.ORCA_PI_BOT_TOOLS ?? ""}\n`,
     );
   } catch {
     // The log is for the tests to read.
@@ -182,6 +186,10 @@ switch (args[0]) {
       console.log(gh);
     } else if (format.includes("orca.nested")) {
       console.log(process.env.FAKE_NESTED ?? "1");
+    } else if (format.includes("orca.chat.mounts")) {
+      console.log(process.env.FAKE_CHAT_MOUNTS ?? "");
+    } else if (format.includes("orca.chat")) {
+      console.log(process.env.FAKE_CHAT ?? "0");
     } else if (format.includes("Name")) {
       console.log("/name");
     }

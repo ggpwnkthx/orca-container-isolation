@@ -12,10 +12,15 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { configHome, isMac, isWindows } from "./platform.ts";
+import { isWindows } from "./platform.ts";
 import { BoxLock } from "./box.ts";
 import { warn } from "./output.ts";
 import { BUILTIN_RECIPES, listHarnesses } from "./harnesses.ts";
+import { userDataDir, userDataDirs } from "./orcadata.ts";
+
+// Where Orca keeps its user data is worked out in orcadata.ts, which the
+// chat launches use as well.
+export { userDataDir, userDataDirs };
 
 interface RuntimeFile {
   pid: number;
@@ -29,49 +34,6 @@ const TRANSPORT_KINDS = ["unix", "named-pipe"];
 
 export interface SavedCommands {
   [agent: string]: string;
-}
-
-/**
- * Where Orca keeps its user data.
- *
- * The app writes orca-runtime.json there. On macOS that is the Library
- * folder; on Linux it is the XDG config folder. Orca may also be told to
- * use another place, so that one is checked first.
- */
-export function userDataDir(): string {
-  if (process.env.ORCA_USER_DATA_PATH) return process.env.ORCA_USER_DATA_PATH;
-  return defaultUserDataDir();
-}
-
-/** The default place Orca's user data lives on this platform. */
-function defaultUserDataDir(): string {
-  if (isMac()) {
-    return join(homedir(), "Library", "Application Support", "orca");
-  }
-  if (isWindows()) {
-    // Electron's own folder: %APPDATA%\orca
-    const roaming = process.env.APPDATA ?? join(homedir(), "AppData", "Roaming");
-    return join(roaming, "orca");
-  }
-  return join(configHome(), "orca");
-}
-
-/** The places Orca's runtime file might be, most likely first. */
-function userDataDirs(): string[] {
-  const dirs: string[] = [];
-  if (process.env.ORCA_USER_DATA_PATH) dirs.push(process.env.ORCA_USER_DATA_PATH);
-  dirs.push(defaultUserDataDir());
-  if (!isMac() && !isWindows()) {
-    // Orca built before the macOS layout, or started with an older
-    // config home, may still write here.
-    dirs.push(join(homedir(), ".config", "orca"));
-  } else if (isMac()) {
-    dirs.push(join(homedir(), "Library", "Application Support", "Orca"));
-  } else {
-    const local = process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local");
-    dirs.push(join(local, "orca"));
-  }
-  return dirs;
 }
 
 /** Orca's runtime file, which says where its socket is. */

@@ -42,6 +42,7 @@ import {
   worktreeOf,
 } from "./engine.ts";
 import { resolveLaunch } from "./images.ts";
+import { chatLaunch } from "./chat.ts";
 import { skillSyncScript } from "../assets/skill-sync.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
@@ -767,8 +768,25 @@ export async function runAgent(args: string[]): Promise<void> {
   }
 
   initEngine();
-  const { image, box, argv } = resolveLaunch(args);
+  const { image, box, argv: launchArgv } = resolveLaunch(args);
   const target = resolveTarget();
+
+  // Orca's chat and bots start the agent with files of Orca's own on its
+  // command line and in its environment, which the box cannot see. Those
+  // are mounted, and the variables that name them passed on; see chat.ts.
+  const chat = chatLaunch(launchArgv, [
+    target.worktree,
+    ...SKILL_DIRS.map(dir => join(homedir(), dir)),
+  ]);
+  const argv = chat.argv;
+
+  if (chat.resuming) {
+    warn(
+      "Orca is resuming a chat, and its session file is on the host: the box is not\n" +
+        "    given it, so pi in the box cannot open it. pi keeps its own sessions in the\n" +
+        "    box's home, so a chat's transcript is not on the host to resume from.",
+    );
+  }
 
   // Orca runs the agent command in two ways: in a terminal tab
   // (interactive), and in the background for model lists, chat and commit
@@ -885,6 +903,8 @@ export async function runAgent(args: string[]): Promise<void> {
         ...skills.mounts,
         ...gh.mounts,
         ...gh.env,
+        ...chat.mounts,
+        ...chat.env,
         image,
         "bash",
         "-c",
@@ -895,7 +915,7 @@ export async function runAgent(args: string[]): Promise<void> {
         ...argv,
       ],
       { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
-      gh.vars,
+      { ...gh.vars, ...chat.vars },
     );
     process.exit(await proc.exited);
   }
@@ -927,10 +947,17 @@ export async function runAgent(args: string[]): Promise<void> {
         `orca.gh=${wantGh}`,
         "--label",
         `orca.nested=${wantNested}`,
+        // Whether the box has Orca's chat folders in it, and which ones:
+        // a chat cannot run in a box that was made without them.
+        "--label",
+        `orca.chat=${chat.wanted ? "1" : "0"}`,
+        "--label",
+        `orca.chat.mounts=${chat.targets.join("|")}`,
         ...common,
         ...skills.mounts,
         ...gh.mounts,
         ...gh.env,
+        ...chat.mounts,
         ...mounts,
         "-w",
         containerPath(target.worktree),
@@ -968,16 +995,32 @@ export async function runAgent(args: string[]): Promise<void> {
 
   let state = boxState(name);
 
-  if (!canReuseBox(name, state, token)) {
+  // A chat cannot run in a box that was made without what its launch
+  // names: pi is started with an extension that would not be there, and
+  // it exits when it is not. A box cannot be given mounts once it is
+  // running, so such a box is replaced, which stops whatever else is
+  // running in it.
+  const chatMissing = (): boolean => {
+    if (!chat.wanted) return false;
+    if (boxLabel(name, "orca.chat") !== "1") return true;
+    const have = boxLabel(name, "orca.chat.mounts").split("|");
+    return chat.targets.some((target) => !have.includes(target));
+  };
+
+  if (!canReuseBox(name, state, token) || chatMissing()) {
     const got = await lock.acquire(lockTimeout);
     if (got) {
       try {
         // Another launch may have replaced the box while we waited.
         state = boxState(name);
-        if (!canReuseBox(name, state, token)) {
+        if (!canReuseBox(name, state, token) || chatMissing()) {
           if (state) {
             if (state.startsWith("true 2 ")) {
-              warn("Podman's runtime stopped this workspace's box. Creating a new one.");
+              warn(
+                chatMissing()
+                  ? "This workspace's box does not have what this chat needs. Creating a new one,\n    which stops agents running in the old one."
+                  : "Podman's runtime stopped this workspace's box. Creating a new one.",
+              );
             }
             removeBox(name);
           }
@@ -990,7 +1033,7 @@ export async function runAgent(args: string[]): Promise<void> {
     } else {
       // The other launch may have finished while we waited.
       state = boxState(name);
-      if (!canReuseBox(name, state, token)) {
+      if (!canReuseBox(name, state, token) || chatMissing()) {
         die(
           `orca-box: timed out after ${lockTimeout}s waiting for another launch in this workspace.\n` +
             `orca-box: process ${lock.holder()} holds the lock (${lock.file})`,
@@ -1069,10 +1112,13 @@ export async function runAgent(args: string[]): Promise<void> {
       `TMPDIR=${tmpDir}`,
       // A browser the home folder has, for the images that have none.
       ...homeBrowserEnv(name, image),
+      // What Orca's chat launch names in the environment.
+      ...chat.env,
       name,
       ...agentExecArgs(token, argv),
     ],
     { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
+    chat.vars,
   );
   process.exit(await proc.exited);
 }
