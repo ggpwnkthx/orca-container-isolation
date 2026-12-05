@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.6]
+
 ### Added
 - Orca's native chat and its bots start in the boxes. For those Orca
   runs the agent itself (`orca-box pi --mode rpc …`) and hands pi files
