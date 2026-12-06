@@ -7,6 +7,37 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.11]
+
+### Changed
+- `ORCA_BOX_GH_AUTH` is on by default: every box gets your gh settings
+  read-only and the token `gh auth token` gives in the environment.
+  `ORCA_BOX_GH_AUTH=0`, or the new `orca-box setup --no-gh-auth`, keeps
+  them out. A host whose gh has settings but gives no token is only told
+  so when the credentials were asked for.
+
+  What it means: whoever runs in a box can read that token and use it
+  from anywhere, so a box can push to your repositories and read your
+  private ones as you.
+- `ORCA_BOX_GIT` is `rw` by default: agents may stage and commit in the
+  worktree's repository. Hooks, git config, `info/`, `refs/tags` and other
+  worktrees stay read-only whatever it is, as before. `ORCA_BOX_GIT=ro`
+  (or `orca-box setup --git=ro`) makes the whole shared `.git` read-only
+  and you commit from Orca. A box that is already running keeps the mode
+  it was made with, and says so.
+- `ORCA_BOX_BROWSER_AUTH` is on by default: every box is given
+  `~/.config/orca-box/browser-auth` read-only, so a state the host
+  exports is there for the agents without a setting to turn on. Nothing
+  is exported until you run `scripts/browser-auth-export.mjs` yourself,
+  so a box is signed in to nothing until you do; and the mount is still
+  read-only. `ORCA_BOX_BROWSER_AUTH=0`, or the new
+  `orca-box setup --no-browser-auth`, keeps the folder out of the boxes.
+
+  What it means is worth saying plainly: for every site you export,
+  whoever runs in a box is signed in as you on it, from anywhere. An
+  empty folder is not complained about any more unless the setting was
+  asked for explicitly.
+
 ## [1.10.10]
 
 ### Fixed
