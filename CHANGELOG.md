@@ -7,6 +7,18 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.10]
+
+### Fixed
+- The agent image builds again. 1.10.9's Containerfile copies
+  `box-browser.cjs` into the image, but the build context orca-box makes
+  for the base image did not have the file in it, so `orca-box setup` and
+  `orca-box update --agents` failed at that step with
+  `copier: stat: "/box-browser.cjs": no such file or directory`. The
+  context is written from one list now, and a test checks every COPY in
+  the Containerfile against it, so a file the recipe names and the
+  context lacks fails here rather than on a machine that builds an image.
+
 ## [1.10.9]
 
 ### Added
