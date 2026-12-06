@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
+import { bubblewrapWrapper, boxBrowserHelper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
 import { setting } from "./config.ts";
 import { buildImage, engineBinary, runCapturedQuiet } from "./engine.ts";
 import { die, say, warn } from "./output.ts";
@@ -82,6 +82,27 @@ function baseState(image: string): BaseState {
 }
 
 /**
+ * The files the base image is built from, by the name the Containerfile
+ * copies them under.
+ *
+ * Everything the Containerfile's COPY lines name has to be here: the
+ * build context is a folder of its own, made for the build, so a file
+ * that is not written into it is a file the build cannot find. The tests
+ * check that against the Containerfile itself, so a new COPY without a
+ * file here fails before a release rather than on a user's machine.
+ */
+export function baseContextFiles(): { name: string; text: string }[] {
+  return [
+    { name: "Containerfile", text: containerfile() },
+    // The Containerfile copies these into the image.
+    { name: "chromium.sh", text: chromiumWrapper() },
+    { name: "bwrap.sh", text: bubblewrapWrapper() },
+    { name: "drop-caps.c", text: dropCapsSource() },
+    { name: "box-browser.cjs", text: boxBrowserHelper() },
+  ];
+}
+
+/**
  * A folder with the image recipes in it, to build from.
  *
  * The recipes are embedded in the program, so the build needs nothing
@@ -90,11 +111,7 @@ function baseState(image: string): BaseState {
 function imageContext(recipe: "base" | "harness"): string {
   const dir = mkdtempSync(join(tmpdir(), "orca-image-"));
   if (recipe === "base") {
-    writeFileSync(join(dir, "Containerfile"), containerfile());
-    // The Containerfile copies these into the image.
-    writeFileSync(join(dir, "chromium.sh"), chromiumWrapper());
-    writeFileSync(join(dir, "bwrap.sh"), bubblewrapWrapper());
-    writeFileSync(join(dir, "drop-caps.c"), dropCapsSource());
+    for (const file of baseContextFiles()) writeFileSync(join(dir, file.name), file.text);
   } else {
     writeFileSync(join(dir, "HarnessContainerfile"), harnessContainerfile());
   }

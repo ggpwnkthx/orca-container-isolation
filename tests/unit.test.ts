@@ -321,6 +321,32 @@ describe("the agent image", () => {
     expect(helper).toContain("ORCA_BOX_BROWSER_AUTH_DIR");
   });
 
+  test("every file the Containerfile copies is in the build context", async () => {
+    // The base image is built from a folder of its own, made for the
+    // build: a COPY whose file is not written into that folder fails the
+    // build on the user's machine, and nothing else here builds an image.
+    const { containerfile, harnessContainerfile } = await import("../src/assets/assets.ts");
+    const { baseContextFiles } = await import("../src/lib/images.ts");
+    const copied = (text: string): string[] =>
+      text
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith("COPY "))
+        .map((line) => line.split(/\s+/)[1] ?? "");
+    const context = baseContextFiles().map((file) => file.name);
+
+    for (const source of copied(containerfile())) {
+      expect(context).toContain(source);
+    }
+    // And nothing is written into the context that the recipe never uses.
+    for (const name of context) {
+      if (name === "Containerfile") continue;
+      expect(copied(containerfile())).toContain(name);
+    }
+    // The harness images copy nothing: they are the base plus one agent.
+    expect(copied(harnessContainerfile())).toEqual([]);
+  });
+
   test("the skill folders are the ones each agent reads", async () => {
     const { SKILL_DIRS, SKILL_LINKS, SKILLS_DIR, SKILLS_MOUNT_DIR } = await import("../src/lib/skills.ts");
     expect(SKILL_DIRS).toEqual([
