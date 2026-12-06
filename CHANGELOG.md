@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.8]
+
 ### Fixed
 - The skills no longer collide in a box. The host's `~/.agents/skills`
   was mounted at all four places the agents read skills from, and an
