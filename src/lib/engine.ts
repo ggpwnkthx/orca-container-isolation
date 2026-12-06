@@ -516,20 +516,29 @@ export function userArgs(): string[] {
 }
 
 /**
- * Make the shared home volume writable by the user the agents run as.
+ * Make the shared home volume ready for a box.
  *
- * Only Docker needs this, and only when that user isn't the image's
- * UID 1000.
+ * Two things, both done in a throwaway container before the box is made:
+ *
+ *   - on Docker, where the user the agents run as is not the image's
+ *     UID 1000, the volume belongs to them;
+ *   - the folders the skills are mounted over (`dirs`, relative to the
+ *     home folder) are there, and belong to that user. The engine makes a
+ *     mount's destination as root when it is not there, and an empty
+ *     folder of root's would keep the box's user from writing skills into
+ *     its own home once the mount is gone -- with ORCA_BOX_SKILLS=0, or
+ *     after a version that mounts them somewhere else.
  */
-export function prepareHome(image: string): void {
+export function prepareHome(image: string, dirs: string[] = []): void {
   const volume = setting("ORCA_BOX_HOME_VOLUME");
-  let owner: string;
+
+  let owner = "";
   switch (engineMode()) {
     case "docker":
       if (isWindows()) {
         // The home volume keeps the ownership the image gives it, which is
         // the user the agents run as.
-        return;
+        break;
       }
       owner = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
       break;
@@ -537,25 +546,46 @@ export function prepareHome(image: string): void {
       owner = "0:0";
       break;
     default:
-      return;
+      break;
   }
-  if (owner === "1000:1000") return;
 
+  // First, so that the user can make the folders below.
+  if (owner && owner !== "1000:1000") {
+    Bun.spawnSync(
+      [
+        engineBinary(),
+        "run",
+        "--rm",
+        "--user",
+        "0:0",
+        "-v",
+        `${volume}:/home/node`,
+        image,
+        "sh",
+        "-c",
+        '[ "$(stat -c %u:%g /home/node)" = "$1" ] || chown -R "$1" /home/node',
+        "_",
+        owner,
+      ],
+      { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
+    );
+  }
+
+  if (dirs.length === 0) return;
   Bun.spawnSync(
     [
       engineBinary(),
       "run",
       "--rm",
-      "--user",
-      "0:0",
+      ...userArgs(),
       "-v",
       `${volume}:/home/node`,
       image,
       "sh",
       "-c",
-      '[ "$(stat -c %u:%g /home/node)" = "$1" ] || chown -R "$1" /home/node',
+      'for d in "$@"; do mkdir -p "/home/node/$d"; done',
       "_",
-      owner,
+      ...dirs,
     ],
     { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
   );

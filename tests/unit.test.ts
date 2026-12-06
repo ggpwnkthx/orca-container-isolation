@@ -176,7 +176,7 @@ function run(args: string[], env: Record<string, string> = {}): {
 
 describe("the agent image", () => {
   test("the Containerfile is embedded and complete", async () => {
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     const text = containerfile();
     // Fedora, for the newest Podman, Compose and Node 24 on every rebuild.
     expect(text).toContain("FROM registry.fedoraproject.org/fedora:");
@@ -195,7 +195,7 @@ describe("the agent image", () => {
   });
 
   test("the harnesses have an image of their own", async () => {
-    const { harnessContainerfile } = await import("../src/assets/skill-sync.ts");
+    const { harnessContainerfile } = await import("../src/assets/assets.ts");
     const text = harnessContainerfile();
     // One stage per agent, each one on top of the base image.
     expect(text).toContain("ARG BASE_IMAGE");
@@ -203,7 +203,7 @@ describe("the agent image", () => {
     expect(text).toContain("FROM ${BASE_IMAGE} AS codex");
     expect(text).toContain("FROM ${BASE_IMAGE} AS pi");
     // The agents are not in the base image: they are only here.
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     expect(containerfile()).not.toContain("@openai/codex");
     expect(containerfile()).not.toContain("downloads.claude.ai");
     expect(containerfile()).not.toContain("earendil-works/pi");
@@ -220,7 +220,7 @@ describe("the agent image", () => {
   });
 
   test("Podman for nested containers is only in the image when asked for", async () => {
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     const text = containerfile();
     expect(text).toContain("ARG ORCA_BOX_NESTED=0");
     expect(text).toContain('if [ "$ORCA_BOX_NESTED" = "1" ]');
@@ -244,7 +244,7 @@ describe("the agent image", () => {
     // detecting the architecture and keeping a checksum per architecture.
     // Fedora's repository has one package per architecture and dnf picks
     // the right one, so there is nothing to detect.
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     const text = containerfile();
     expect(text).toContain("git gh ripgrep");
     expect(text).not.toMatch(/linux_(amd64|arm64)/);
@@ -252,7 +252,7 @@ describe("the agent image", () => {
   });
 
   test("the image has a browser, and Playwright to drive it", async () => {
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     const text = containerfile();
     // One Chromium, Playwright's; its shared libraries come from Fedora.
     expect(text).toContain("chromium");
@@ -279,7 +279,7 @@ describe("the agent image", () => {
   });
 
   test("the image has one browser, and it is the headless shell", async () => {
-    const { containerfile } = await import("../src/assets/skill-sync.ts");
+    const { containerfile } = await import("../src/assets/assets.ts");
     const text = containerfile();
     // Only the headless shell is downloaded: the full Chromium is not, so
     // there is no second browser in the image for the tools to disagree
@@ -294,7 +294,7 @@ describe("the agent image", () => {
   });
 
   test("the browser wrapper is embedded", async () => {
-    const { chromiumWrapper } = await import("../src/assets/skill-sync.ts");
+    const { chromiumWrapper } = await import("../src/assets/assets.ts");
     const script = chromiumWrapper();
     // The box drops every capability, so Chromium's own sandbox cannot
     // start: the wrapper turns it off.
@@ -309,15 +309,16 @@ describe("the agent image", () => {
     expect(script).toContain("/usr/local/lib/chromium/chrome");
   });
 
-  test("the skill-sync script lists the skill folders", async () => {
-    const { skillSyncScript } = await import("../src/assets/skill-sync.ts");
-    const script = skillSyncScript();
-    expect(script).toContain(".agents/skills");
-    expect(script).toContain(".claude/skills");
-    expect(script).toContain(".codex/skills");
-    expect(script).toContain(".pi/agent/skills");
-    // A bash heredoc's body has no trailing newline; match that exactly.
-    expect(script.endsWith("\n")).toBe(false);
+  test("the skill folders are the ones each agent reads", async () => {
+    const { SKILL_DIRS, SKILLS_DIR } = await import("../src/lib/skills.ts");
+    expect(SKILL_DIRS).toEqual([
+      ".agents/skills",
+      ".claude/skills",
+      ".codex/skills",
+      ".pi/agent/skills",
+    ]);
+    // One folder on the host, wherever the agents look for them in the box.
+    expect(SKILLS_DIR.endsWith(join(".agents", "skills"))).toBe(true);
   });
 });
 
@@ -757,11 +758,29 @@ describe("running a box", () => {
     expect(engineLog(result)).toContain("GIT_CONFIG_KEY_1=maintenance.auto");
   });
 
-  test("the host's skills are mounted read-only", () => {
+  test("the host's one skills folder is mounted where every agent reads skills", () => {
     const result = run(["claude"], { FAKE_EXISTING: "0" });
     // The host side of the mount is the path as the system writes it.
     const skills = join(home, ".agents/skills");
-    expect(engineLog(result)).toContain(`-v ${skills}:${containerPath(skills)}:ro`);
+    for (const dir of [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
+      expect(engineLog(result)).toContain(`-v ${skills}:/home/node/${dir} `);
+    }
+    // Read-write by default: a skill installed in a box lands in the
+    // user's home folder, not in the box's volume.
+    expect(engineLog(result)).not.toContain(`-v ${skills}:/home/node/.agents/skills:ro`);
+    // The folders are made in the home volume before the box, so that the
+    // engine does not make them as root.
+    expect(engineLog(result)).toContain(
+      `PODMAN run --rm --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 -v orca-agent-home:/home/node`,
+    );
+  });
+
+  test("ORCA_BOX_SKILLS=ro mounts the skills read-only", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_SKILLS: "ro" });
+    const skills = join(home, ".agents/skills");
+    for (const dir of [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
+      expect(engineLog(result)).toContain(`-v ${skills}:/home/node/${dir}:ro`);
+    }
   });
 
   test("ORCA_BOX_SKILLS=0 turns the skill mounts off", () => {

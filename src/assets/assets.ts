@@ -1,7 +1,6 @@
 /**
- * The assets the box needs: the agent image's Containerfile, the script
- * that links the host's skills into a running box, and the wrapper the
- * browser is started through.
+ * The assets the box needs: the agent image's Containerfile, the harness
+ * images', and the wrappers the browser and bubblewrap are started through.
  *
  * All of them are embedded at build time, so the shipped binary is
  * self-contained: there is nothing else to install.
@@ -9,7 +8,6 @@
 
 import containerfileText from "../../container/Containerfile" with { type: "text" };
 import harnessText from "../../container/HarnessContainerfile" with { type: "text" };
-import skillSyncText from "../../container/skill-sync.sh" with { type: "text" };
 import chromiumText from "../../container/chromium.sh" with { type: "text" };
 import bwrapText from "../../container/bwrap.sh" with { type: "text" };
 import dropCapsText from "../../container/drop-caps.c" with { type: "text" };
@@ -56,22 +54,4 @@ export function bubblewrapWrapper(): string {
  */
 export function dropCapsSource(): string {
   return dropCapsText;
-}
-
-/**
- * The script that links the host's skills into the box.
- *
- * It runs inside the box, where the host's skill folders are mounted: it
- * always sees them as they are now, so a skill installed on the host turns
- * up in a box that is already running.
- */
-export function skillSyncScript(): string {
-  // A bash heredoc's body ends without a trailing newline (the newline
-  // before the terminator is the terminator). Match that exactly, so the
-  // script the box runs is byte for byte the one the bash version ran.
-  const body = skillSyncText.replace(/\n$/, "");
-  return body.replace(
-    /@SKILL_DIRS@/g,
-    [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"].join(" "),
-  );
 }

@@ -10,7 +10,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   statSync,
@@ -43,15 +42,12 @@ import {
 } from "./engine.ts";
 import { resolveLaunch } from "./images.ts";
 import { chatLaunch } from "./chat.ts";
-import { skillSyncScript } from "../assets/skill-sync.ts";
+import { SKILL_DIRS, skillMounts, skillsShared, skillsWritable } from "./skills.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
 import { containerPath } from "./hostpath.ts";
 import { die, plain, warn } from "./output.ts";
 import { findCommand, runIfPresent } from "./which.ts";
-
-/** The folders the agents read skills from, on the host and in the box. */
-export const SKILL_DIRS = [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"];
 
 export type GitMode = "ro" | "rw";
 
@@ -121,64 +117,6 @@ export function resolveTarget(): Target {
     }
   }
   return { worktree, common, here };
-}
-
-/**
- * The host's skills, mounted read-only.
- *
- * Each skill folder is mounted whole, at the path it has on the host, so the
- * box sees what the host has right now: a skill installed while the box
- * runs shows up in it, no restart needed.
- */
-export function skillMounts(): { mounts: string[]; sync: string } {
-  const mounts: string[] = [];
-  if (setting("ORCA_BOX_SKILLS") === "0") return { mounts, sync: "" };
-
-  const home = homedir();
-  const ro = mountOpt("ro");
-  for (const dir of SKILL_DIRS) {
-    const src = join(home, dir);
-    if (!existsSync(src)) {
-      // The mount has to exist when the box starts: make the folder on the
-      // host if its parent is there, so skills installed later still arrive.
-      const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : ".";
-      if (!existsSync(join(home, parent))) continue;
-      try {
-        mkdirSync(src, { recursive: true });
-      } catch {
-        continue;
-      }
-    }
-    mounts.push("-v", `${src}:${containerPath(src)}${ro}`);
-
-    // A skill kept outside those folders (a link out of the shared store):
-    // mount it where it belongs. Rare, and fixed when the box starts.
-    let entries: string[] = [];
-    try {
-      entries = readdirSync(src);
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      const name = entry;
-      // These can't be expressed in a -v argument.
-      if (name.includes(":") || name.includes(",") || name.startsWith(".")) continue;
-      const full = join(src, entry);
-      let real: string;
-      try {
-        real = realpathSync(full);
-      } catch {
-        continue;
-      }
-      if (!statSync(real).isDirectory()) continue; // skills are folders
-      const inside = real.slice(home.length + 1).replace(/^[\\/]/, "");
-      if (real.startsWith(home) && inside.includes("/skills/")) {
-        continue; // already mounted
-      }
-      mounts.push("-v", `${real}:/home/node/${dir}/${name}${ro}`);
-    }
-  }
-  return { mounts, sync: skillSyncScript() };
 }
 
 /**
@@ -640,8 +578,30 @@ export class BoxLock {
  * It says what survives and what does not, because the answer is not
  * what a container is expected to do: the box is thrown away and made
  * again, and the things an agent put in /tmp go with it.
+ *
+ * The skills get a paragraph of their own only when the box has the
+ * host's: with ORCA_BOX_SKILLS=0 its skills are its own, and saying
+ * otherwise would send an agent looking in the wrong place.
  */
-export const BOX_NOTE = `# This box
+export function boxNote(): string {
+  const skills = !skillsShared()
+    ? ""
+    : skillsWritable()
+      ? `
+The skills in ~/.agents/skills, ~/.claude/skills, ~/.codex/skills and
+~/.pi/agent/skills are all one folder of the host's, ~/.agents/skills,
+mounted at those four places. A skill you install here is in the user's
+home folder on the host, and a skill installed on the host shows up here
+without a restart.
+`
+      : `
+The skills in ~/.agents/skills, ~/.claude/skills, ~/.codex/skills and
+~/.pi/agent/skills are all one folder of the host's, ~/.agents/skills,
+mounted read-only at those four places: install a skill here and it is
+gone when this box goes. A skill installed on the host shows up here
+without a restart.
+`;
+  return `# This box
 
 Made by orca-box ${VERSION}.
 
@@ -653,7 +613,7 @@ Everything else -- /tmp, /usr/local, and the rest of the container's own
 filesystem -- belongs to this box alone, and goes when the box goes. A
 box with nothing running in it is thrown away after a couple of minutes,
 and the next launch makes a new one, with an empty /tmp.
-
+${skills}
 So put anything that has to survive in the home folder or in the
 worktree. TMPDIR points at this box's own scratch folder in the home
 folder, which survives too.
@@ -668,6 +628,7 @@ in $HOME/.cache/ms-playwright, which is in the home folder: the ones the
 image brought along are linked in there, and a browser an agent installs
 there survives the box.
 `;
+}
 
 /** The script that runs inside the box as its PID 1. */
 export function watchdogScript(): string {
@@ -696,7 +657,7 @@ if [ -n "$ORCA_BOX_CONTAINERS" ] && command -v podman >/dev/null; then
 fi
 # A note for the agents, in the home folder, where it survives.
 cat > "$HOME/.orca-box.md" <<'ORCA_BOX_NOTE'
-${BOX_NOTE}ORCA_BOX_NOTE
+${boxNote()}ORCA_BOX_NOTE
 # Launches on their way in leave a file in launches/ before they look for
 # closing (see LAUNCH_CLAIM in box.ts), and count as something running.
 launches=${LAUNCH_DIR}/launches; closing=${LAUNCH_DIR}/closing
@@ -730,9 +691,6 @@ busy() {
 step=15; limit=$(( (IDLE_SECONDS + step - 1) / step )); idle=0
 while :; do
   sleep "$step" & wait $!
-  # Link in skills installed on the host since the box started: $1 is the
-  # script, $2 the host home folder it reads them from.
-  [ -n "$1" ] && bash -c "$1" _ "$2" >/dev/null 2>&1
   if busy; then idle=0; else idle=$((idle + 1)); fi
   if [ "$idle" -ge "$limit" ]; then
     # Say the box is closing, then look once more: a launch that came in
@@ -774,10 +732,10 @@ export async function runAgent(args: string[]): Promise<void> {
   // Orca's chat and bots start the agent with files of Orca's own on its
   // command line and in its environment, which the box cannot see. Those
   // are mounted, and the variables that name them passed on; see chat.ts.
-  const chat = chatLaunch(launchArgv, [
-    target.worktree,
-    ...SKILL_DIRS.map(dir => join(homedir(), dir)),
-  ]);
+  // The host's skills are not in the list: they are in the box under its
+  // home folder, not at the paths they have on the host, so a skill folder
+  // a launch names is mounted where it belongs.
+  const chat = chatLaunch(launchArgv, [target.worktree]);
   const argv = chat.argv;
 
   if (chat.resuming) {
@@ -832,7 +790,6 @@ export async function runAgent(args: string[]): Promise<void> {
     );
   }
   const skills = skillMounts();
-  const skillSync = skills.sync;
   const gh = ghMounts();
   // Whether this box should have the GitHub credentials. It is a label on
   // the box, so a later launch can tell that the running box was made
@@ -885,7 +842,7 @@ export async function runAgent(args: string[]): Promise<void> {
   if (nested) common.push(...nestedArgs(name));
 
   if (!target.worktree) {
-    prepareHome(image);
+    prepareHome(image, skillsShared() ? SKILL_DIRS : []);
     const proc = spawnEngine(
       [
         "run",
@@ -900,18 +857,12 @@ export async function runAgent(args: string[]): Promise<void> {
         "/home/node",
         "-e",
         `TMPDIR=${tmpDir}`,
-        ...skills.mounts,
+        ...skills,
         ...gh.mounts,
         ...gh.env,
         ...chat.mounts,
         ...chat.env,
         image,
-        "bash",
-        "-c",
-        'bash -c "$1" _ "$2" >/dev/null 2>&1; shift 2; exec "$@"',
-        "_",
-        skillSync,
-        containerPath(homedir()),
         ...argv,
       ],
       { stdout: "inherit", stderr: "inherit", stdin: "inherit" },
@@ -927,7 +878,7 @@ export async function runAgent(args: string[]): Promise<void> {
     ];
     const git = gitMounts(target, gitMode);
     mounts.push(...git.mounts);
-    prepareHome(image);
+    prepareHome(image, skillsShared() ? SKILL_DIRS : []);
     const proc = spawnEngine(
       [
         "run",
@@ -954,7 +905,7 @@ export async function runAgent(args: string[]): Promise<void> {
         "--label",
         `orca.chat.mounts=${chat.targets.join("|")}`,
         ...common,
-        ...skills.mounts,
+        ...skills,
         ...gh.mounts,
         ...gh.env,
         ...chat.mounts,
@@ -974,9 +925,6 @@ export async function runAgent(args: string[]): Promise<void> {
         "bash",
         "-c",
         watchdogScript(),
-        "_",
-        skillSync,
-        containerPath(homedir()),
       ],
       { stdout: "ignore", stderr: "inherit", stdin: "ignore" },
       gh.vars,
@@ -1079,24 +1027,6 @@ export async function runAgent(args: string[]): Promise<void> {
     );
     process.stderr.write(
       "orca-box: the box keeps running that image until it goes idle, or run orca-box archive here.\n",
-    );
-  }
-
-  // Skills installed on the host since this box started: link them in now,
-  // so the agent sees them without waiting for the box's next sweep.
-  if (skillSync) {
-    Bun.spawnSync(
-      [
-        engineBinary(),
-        "exec",
-        name,
-        "bash",
-        "-c",
-        skillSync,
-        "_",
-        containerPath(homedir()),
-      ],
-      { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
     );
   }
 

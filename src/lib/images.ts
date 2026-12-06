@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/skill-sync.ts";
+import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
 import { setting } from "./config.ts";
 import { buildImage, engineBinary, runCapturedQuiet } from "./engine.ts";
 import { die, say, warn } from "./output.ts";

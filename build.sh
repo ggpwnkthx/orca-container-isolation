@@ -2,7 +2,7 @@
 # build.sh — build the orca-box program.
 #
 # The program is a single self-contained executable: everything it needs (the
-# Containerfile, the skill-sync script) is embedded, so installing it is
+# Containerfiles, the browser wrapper) is embedded, so installing it is
 # one file in the user's own space.
 #
 #   ./build.sh              build for this machine, into dist/

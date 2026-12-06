@@ -40,7 +40,7 @@ import {
 } from "./engine.ts";
 import { BUILTIN_RECIPES } from "./harnesses.ts";
 import { buildBaseImage, harnessImage } from "./images.ts";
-import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/skill-sync.ts";
+import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
 import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";

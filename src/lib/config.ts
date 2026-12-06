@@ -37,7 +37,7 @@ const DEFAULTS: Record<SettingKey, string> = {
   ORCA_BOX_MEMORY: "8g",
   ORCA_BOX_IMAGE: "localhost/orca-agents:latest",
   ORCA_BOX_HOME_VOLUME: "orca-agent-home",
-  ORCA_BOX_SKILLS: "1",
+  ORCA_BOX_SKILLS: "rw",
   ORCA_BOX_GH_AUTH: "0",
   // Engines that don't know the option (some Docker Desktop versions)
   // turn this off; the setup checks.
