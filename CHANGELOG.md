@@ -7,6 +7,26 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.9]
+
+### Added
+- The browser in a box can be signed in to the sites you are signed in
+  to on the host. `scripts/browser-auth-export.mjs` reads the cookies of
+  the sites you name out of a browser over the DevTools protocol (the
+  HttpOnly ones included) and writes them as Playwright `storageState`
+  files in `~/.config/orca-box/browser-auth`, 0600, and refuses to write
+  into a git repository. With `ORCA_BOX_BROWSER_AUTH=1` (or
+  `orca-box setup --browser-auth`) that folder is mounted read-only in
+  every box, `ORCA_BOX_BROWSER_AUTH_DIR` says where, and the new
+  `box-browser` in the image uses it: `list`, `path`, `jar` (a Netscape
+  cookie jar for curl), `open` and `run` (a script gets a signed-in
+  page). A state exported again shows up in a running box without a
+  restart; `--push ssh:HOST` copies the files to an SSH host, where the
+  browser is not.
+
+  Off by default, and read-only: whoever runs in a box is signed in as
+  you on those sites.
+
 ## [1.10.8]
 
 ### Fixed

@@ -261,6 +261,13 @@ image (see [The image](#the-image) below). The box sees:
   that login is shared by all of them. On Docker Desktop, use VirtioFS
   file sharing: with the older gRPC-FUSE sharing the credential file
   belongs to root in the container, and the agent cannot read it.
+- with `ORCA_BOX_BROWSER_AUTH=1`, the cookies of the sites you are signed
+  in to in a browser on the host: `~/.config/orca-box/browser-auth` (the
+  Playwright `storageState` files
+  [`scripts/browser-auth-export.mjs`](scripts/browser-auth-export.mjs)
+  writes, one per site) is mounted read-only, and `box-browser` in the box
+  opens the browser with them. Off by default: whoever runs in a box is
+  signed in as you on those sites. See [Signed-in sites](#signed-in-sites).
 
 It cannot see the rest of your home directory, `~/.ssh`, or other repos.
 
@@ -392,6 +399,72 @@ skills).
 The browser makes the image larger, and the first build
 takes a few minutes longer. Build the image without it by setting
 `ORCA_BOX_BROWSER=0` before the build.
+
+### Signed-in sites
+
+The browser in a box is never signed in to anything: the wrapper gives
+every run a profile of its own, and there is no window to sign in
+through. The host can hand it the cookies of a browser that *is* signed
+in — Orca's own browser, or any Chromium started with a debugging port —
+so that an agent can look at a page as you.
+
+On the host, where that browser is:
+
+```sh
+node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain example.com
+```
+
+It reads the cookies over the DevTools protocol (the only way to get the
+HttpOnly ones, which are the ones a session is made of) and writes
+`~/.config/orca-box/browser-auth/example.com.json`, a Playwright
+`storageState` file, `0600`. `--local-storage` also takes the site's
+localStorage, which opens a tab on the site signed in and closes it
+again.
+
+Then turn it on, once:
+
+```sh
+orca-box setup --browser-auth     # or ORCA_BOX_BROWSER_AUTH=1 in ~/.config/orca-box/config
+```
+
+The folder is mounted **read-only** in every box, at
+`~/.config/orca-box/browser-auth`, and `ORCA_BOX_BROWSER_AUTH_DIR` says
+where. A state you export again shows up in a running box without a
+restart. In the box, `box-browser` uses them:
+
+```sh
+box-browser list                        # which sites there is a state for
+box-browser open example.com https://example.com/settings
+box-browser jar example.com --out /tmp/jar.txt   # for curl --cookie
+box-browser run example.com ./script.cjs         # a script gets a signed-in page
+```
+
+A script for `run` exports a function:
+
+```js
+module.exports = async ({ page, context, site }) => {
+  await page.goto(`https://${site}/settings`);
+  return await page.title();
+};
+```
+
+What this hands over is the account: whoever runs in a box can read
+every cookie in that folder and use it from anywhere. So it is off by
+default, the mount is read-only, and the exporter refuses to write into a
+git repository. States go stale — a session that expires or is signed
+out on the host stops working in the box; export again.
+
+**On an SSH host** the browser is on your machine and the box is not, so
+the exporter runs here and the file has to get there:
+
+```sh
+node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain example.com \
+     --push ssh:user@host
+```
+
+which copies it to `~/.config/orca-box/browser-auth` on `host` (or to
+the folder after a second colon). orca-box on that host mounts its own
+copy, the same way.
 
 ### Containers in the box
 
@@ -599,6 +672,7 @@ over the file; the file wins over the defaults.
 | `ORCA_BOX_NO_NEW_PRIVILEGES` | `1` | `0` drops `--security-opt no-new-privileges` (for engines that don't know it) |
 | `ORCA_BOX_SHM_SIZE` | `1g` | shared memory per box; the browser needs more than the 64MB the engines give (empty: the default) |
 | `ORCA_BOX_BROWSER` | `1` | `0` builds the image without the browser and Playwright |
+| `ORCA_BOX_BROWSER_AUTH` | `0` | `1` mounts `~/.config/orca-box/browser-auth` (the signed-in browser states you export) read-only in every box |
 | `ORCA_BOX_AUTO_UPDATE` | `1` | `0` turns off the hourly background update check |
 | `ORCA_BOX_NESTED` | `1` | `0` takes away each box's rootless Podman of its own (it only exists on Podman hosts) |
 
@@ -631,12 +705,16 @@ src/
     output.ts           say / warn / die
     which.ts            finding programs on PATH
     skills.ts           the host's one skills folder, and where a box gets it
+    browserauth.ts      the host's signed-in browser states, and where a box gets them
   assets/
     assets.ts           embeds the Containerfiles and the wrappers
     modules.d.ts        type declarations for the embedded files
 container/
   Containerfile         the agent image
   chromium.sh           the browser wrapper
+  box-browser.cjs       the browser, signed in from the host's states
+scripts/
+  browser-auth-export.mjs  exports a browser's cookies on the host
 tests/                  the test suite
 ```
 
