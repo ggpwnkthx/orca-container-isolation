@@ -7,6 +7,42 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The skills come from one folder now: `~/.agents/skills` on the host is
+  mounted in every box at each place the agents read skills from
+  (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`,
+  `~/.pi/agent/skills`), and **read-write by default**. A skill an agent
+  installs in a box lands in your home folder instead of in the box's
+  home volume (where it was only reachable under
+  `/var/lib/docker/volumes/orca-agent-home/_data` on a Docker host), and
+  a skill installed on the host shows up in a running box without a
+  restart, as before.
+
+  With that, a box can change the skills your host agents run, so
+  `ORCA_BOX_SKILLS=ro` gives the box the folder read-only, and
+  `ORCA_BOX_SKILLS=0` shares nothing. The default changed from `1` (read
+  only) to `rw`.
+
+  Skills in the other three host folders (`~/.claude/skills` and so on)
+  are not mounted any more, and skills kept outside those folders (a link
+  out of a shared store) are not mounted individually: move them into
+  `~/.agents/skills`. Skills an agent installed inside a box before this
+  are still in the home volume, and are hidden by the mounts: with
+  `ORCA_BOX_SKILLS=0` they are where they were. The four folders are
+  made in the home volume before a box starts, so that the engine does
+  not make them as root.
+
+  Orca's chat launches name a skill folder on the command line; those are
+  mounted at their own path now, as the box no longer sees the host's
+  skill folders at the paths they have on the host. A running box made
+  before this is replaced for such a launch, once.
+
+### Removed
+- The skill-sync script (`container/skill-sync.sh`) and the sweep that
+  linked the host's skills into a running box: a bind mount is live, so
+  there is nothing to link or sweep. `src/assets/skill-sync.ts` is now
+  `src/assets/assets.ts`.
+
 ## [1.10.6]
 
 ### Added

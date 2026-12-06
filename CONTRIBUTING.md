@@ -42,12 +42,12 @@ Nothing in this project installs anything system-wide, and nothing needs
 | `src/lib/update.ts` | self-update |
 | `src/lib/invoke.ts` | which command was invoked |
 | `src/lib/output.ts` | `say` / `warn` / `die` |
-| `src/assets/skill-sync.ts` | embeds the two files below |
+| `src/lib/skills.ts` | the host's one skills folder, and where a box gets it |
+| `src/assets/assets.ts` | embeds the files below |
 | `container/Containerfile` | the agent image |
-| `container/skill-sync.sh` | links the host's skills into a running box |
 | `build.sh` | builds the executable |
 
-The two files in `container/` are embedded into the executable at build
+The files in `container/` are embedded into the executable at build
 time, so the installed program is a single file with nothing else to
 install alongside it.
 

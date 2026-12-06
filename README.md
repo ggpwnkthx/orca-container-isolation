@@ -233,7 +233,14 @@ image (see [The image](#the-image) below). The box sees:
   `ORCA_BOX_GIT=rw` agents may stage and commit, while everything git could
   later be made to *execute* on the host stays read-only
 - a named volume used as `$HOME`, shared by all boxes (so logins are shared)
-- your host's skills, read-only, added to the box's own
+- your skills, from the one folder `~/.agents/skills`, mounted at every
+  place the agents read skills from (`~/.agents/skills`, `~/.claude/skills`,
+  `~/.codex/skills`, `~/.pi/agent/skills`), **read-write by default**: a
+  skill an agent installs in a box is in your home folder, and a skill you
+  install on the host shows up in a running box without a restart.
+  `ORCA_BOX_SKILLS=ro` makes it read-only, `ORCA_BOX_SKILLS=0` shares
+  nothing. With the default, your host agents run the skills a box writes,
+  so treat that folder as something the box may change.
 - the GitHub CLI; with `ORCA_BOX_GH_AUTH=1` it also gets your `gh`
   credentials: your gh settings folder is mounted read-only, and the
   token `gh auth token` gives on the host is passed in the environment.
@@ -268,7 +275,9 @@ what that launch names, at the path it has on the host:
 - Orca's `chat-scratch` folder, read-write, and its `acp-instructions`
   folder, read-only
 - a bot's tools extension, and any skill folder on the command line that
-  the box does not already see
+  the box does not already see (the host's skills are in the box under its
+  home folder, not at the paths they have on the host, so a skill folder a
+  launch names is mounted at its own path)
 
 The variables that name those files (`ORCA_PI_BACKGROUND_WORK_DIR`,
 `ORCA_CHAT_SCRATCH_DIR`, `ORCA_PI_BOT_TOOLS`) are passed on by name, so
@@ -584,7 +593,7 @@ over the file; the file wins over the defaults.
 | `ORCA_BOX_MEMORY` | `8g` | memory limit per box (empty: no limit) |
 | `ORCA_BOX_IMAGE` | `localhost/orca-agents:latest` | the agent image |
 | `ORCA_BOX_HOME_VOLUME` | `orca-agent-home` | the named volume every box uses as `$HOME` |
-| `ORCA_BOX_SKILLS` | `1` | `0` turns off the host-skill mounts |
+| `ORCA_BOX_SKILLS` | `rw` | `rw`, `ro` or `0`: whether a box may change your `~/.agents/skills` |
 | `ORCA_BOX_GH_AUTH` | `0` | `1` gives agents your `gh` credentials |
 | `ORCA_BOX_NO_NEW_PRIVILEGES` | `1` | `0` drops `--security-opt no-new-privileges` (for engines that don't know it) |
 | `ORCA_BOX_SHM_SIZE` | `1g` | shared memory per box; the browser needs more than the 64MB the engines give (empty: the default) |
@@ -620,12 +629,12 @@ src/
     winpath.ts          the user's PATH on Windows
     output.ts           say / warn / die
     which.ts            finding programs on PATH
+    skills.ts           the host's one skills folder, and where a box gets it
   assets/
-    skill-sync.ts       embeds the Containerfile, skill-sync.sh and chromium.sh
-    assets.d.ts         type declarations for the embedded files
+    assets.ts           embeds the Containerfiles and the wrappers
+    modules.d.ts        type declarations for the embedded files
 container/
   Containerfile         the agent image
-  skill-sync.sh         links the host's skills into a running box
   chromium.sh           the browser wrapper
 tests/                  the test suite
 ```
@@ -646,8 +655,8 @@ bun x tsc --noEmit # typecheck
 The tests use a mock container engine and a mock Orca daemon, so they need
 neither Podman nor Docker nor Orca installed.
 
-The build produces a **single self-contained executable**: the Containerfile,
-the skill-sync script and the browser wrapper are embedded at compile
+The build produces a **single self-contained executable**: the Containerfiles
+and the browser wrapper are embedded at compile
 time, so installing it is one file in your own space, with nothing else
 to install alongside it.
 
