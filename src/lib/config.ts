@@ -33,13 +33,20 @@ export const SETTINGS_KEYS = [
 export type SettingKey = (typeof SETTINGS_KEYS)[number];
 
 const DEFAULTS: Record<SettingKey, string> = {
-  ORCA_BOX_GIT: "ro",
+  // rw: agents may stage and commit. Hooks, config, info/, refs/tags and
+  // other worktrees stay read-only whatever this is; ORCA_BOX_GIT=ro takes
+  // the whole shared .git away from the agents, and you commit from Orca.
+  ORCA_BOX_GIT: "rw",
   ORCA_BOX_IDLE_SECONDS: "120",
   ORCA_BOX_MEMORY: "8g",
   ORCA_BOX_IMAGE: "localhost/orca-agents:latest",
   ORCA_BOX_HOME_VOLUME: "orca-agent-home",
   ORCA_BOX_SKILLS: "rw",
-  ORCA_BOX_GH_AUTH: "0",
+  // Your gh credentials in every box: the settings folder read-only, and
+  // the token `gh auth token` gives in the environment. On by default;
+  // ORCA_BOX_GH_AUTH=0 keeps them out. Whoever runs in a box can read the
+  // token, and use it from anywhere.
+  ORCA_BOX_GH_AUTH: "1",
   // Engines that don't know the option (some Docker Desktop versions)
   // turn this off; the setup checks.
   ORCA_BOX_NO_NEW_PRIVILEGES: "1",
@@ -49,8 +56,11 @@ const DEFAULTS: Record<SettingKey, string> = {
   ORCA_BOX_BROWSER: "1",
   // The folder of signed-in browser states (Playwright storageState
   // files, one per site) that the host exports, mounted read-only in
-  // every box. Off by default: whoever runs in a box is signed in as you.
-  ORCA_BOX_BROWSER_AUTH: "0",
+  // every box. On by default: whoever runs in a box is signed in as you
+  // on the sites you have exported, so ORCA_BOX_BROWSER_AUTH=0 takes the
+  // folder away. Nothing is exported until you run the exporter, so a
+  // box gets an empty folder until then.
+  ORCA_BOX_BROWSER_AUTH: "1",
   // Check for an update at most once an hour, in the background.
   ORCA_BOX_AUTO_UPDATE: "1",
   // Containers inside the boxes (rootless Podman; Podman hosts only).

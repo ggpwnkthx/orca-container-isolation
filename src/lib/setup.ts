@@ -55,8 +55,8 @@ export interface SetupOptions {
   purge: boolean;
   yolo: boolean;
   gitMode: string;
-  ghAuth: boolean;
-  browserAuth: boolean;
+  ghAuth: "" | "0" | "1";
+  browserAuth: "" | "0" | "1";
   nested: "" | "0" | "1";
   installApp: boolean;
   appFrom: string;
@@ -430,37 +430,49 @@ export async function setup(options: SetupOptions): Promise<void> {
     say("Agents can't run containers in their boxes (--nested turns this on)");
   }
   if (options.browserAuth) {
-    setConfig("ORCA_BOX_BROWSER_AUTH", "1");
-    say(
-      "Agents in the boxes can use the cookies of the sites you are signed in to (read-only; anyone in a box is signed in as you)",
-    );
-    plain(`    ${BROWSER_AUTH_DIR} is mounted read-only in every box; box-browser`);
-    plain("    in the box opens the browser with the states it holds.");
-    if (browserAuthStates() === 0) {
-      plain("    There are no states in it yet. Export one from a browser you are");
-      plain("    signed in to, on this machine:");
-      plain("    node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain <site>");
+    setConfig("ORCA_BOX_BROWSER_AUTH", options.browserAuth);
+    if (options.browserAuth === "0") {
+      say("Agents in the boxes get no cookies from the sites you are signed in to");
+      plain("    The boxes are not given ~/.config/orca-box/browser-auth at all.");
+    } else {
+      say(
+        "Agents in the boxes can use the cookies of the sites you are signed in to (read-only; anyone in a box is signed in as you)",
+      );
+      plain(`    ${BROWSER_AUTH_DIR} is mounted read-only in every box; box-browser`);
+      plain("    in the box opens the browser with the states it holds. This is the");
+      plain("    default; --no-browser-auth takes it away.");
+      if (browserAuthStates() === 0) {
+        plain("    There are no states in it yet. Export one from a browser you are");
+        plain("    signed in to, on this machine:");
+        plain("    node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain <site>");
+      }
     }
     plain("    Boxes that are already running keep the mounts they were made with;");
     plain("    run orca-box archive to start them again.");
   }
   if (options.ghAuth) {
-    setConfig("ORCA_BOX_GH_AUTH", "1");
-    say(
-      "Agents in the boxes can use your gh credentials (read-only; anyone in a box can read the token)",
-    );
-    // Say what there is to share, so an empty share is not a mystery.
-    const hosts = join(ghConfigDir(), "hosts.yml");
-    if (hostGhToken()) {
-      plain("    Sharing the token `gh auth token` gives: it is passed in the");
-      plain("    environment, and your gh settings are mounted read-only.");
-    } else if (existsSync(hosts)) {
-      plain(`    Sharing ${hosts}; \`gh auth token\` gave no token to pass on.`);
+    setConfig("ORCA_BOX_GH_AUTH", options.ghAuth);
+    if (options.ghAuth === "0") {
+      say("Agents in the boxes get none of your gh credentials");
+      plain("    The boxes are given neither your gh settings nor your token.");
     } else {
-      plain("    There are no gh credentials on this host yet: there is no");
-      plain(`    ${hosts}, and \`gh auth token\` gave nothing.`);
-      plain("    Run gh auth login on the host, or sign in inside a box with");
-      plain("    orca-box login: the boxes share one home, so that login is shared too.");
+      say(
+        "Agents in the boxes can use your gh credentials (read-only; anyone in a box can read the token)",
+      );
+      plain("    This is the default; --no-gh-auth takes it away.");
+      // Say what there is to share, so an empty share is not a mystery.
+      const hosts = join(ghConfigDir(), "hosts.yml");
+      if (hostGhToken()) {
+        plain("    Sharing the token `gh auth token` gives: it is passed in the");
+        plain("    environment, and your gh settings are mounted read-only.");
+      } else if (existsSync(hosts)) {
+        plain(`    Sharing ${hosts}; \`gh auth token\` gave no token to pass on.`);
+      } else {
+        plain("    There are no gh credentials on this host yet: there is no");
+        plain(`    ${hosts}, and \`gh auth token\` gave nothing.`);
+        plain("    Run gh auth login on the host, or sign in inside a box with");
+        plain("    orca-box login: the boxes share one home, so that login is shared too.");
+      }
     }
     plain("    Boxes that are already running keep the mounts they were made with;");
     plain("    run orca-box archive to start them again.");

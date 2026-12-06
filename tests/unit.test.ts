@@ -787,13 +787,28 @@ describe("running a box", () => {
     expect(engineLog(result)).toContain("-e ORCA_BOX_VERSION=");
   });
 
-  test("the .git directory is read-only by default", () => {
+  test("the .git directory is read-write by default, but hooks stay read-only", () => {
+    // Agents may stage and commit; anything git could later be made to
+    // execute on the host, or that belongs to other worktrees, cannot be
+    // changed.
     const result = run(["claude"], { FAKE_EXISTING: "0" });
     const gitDir = gitCommonDir();
-    expect(engineLog(result)).toContain(`-v ${gitDir}:${containerPath(gitDir)}:ro`);
+    const hooks = join(gitDir, "hooks");
+    const config = join(gitDir, "config");
+    expect(engineLog(result)).toContain(`-v ${gitDir}:${containerPath(gitDir)}`);
+    expect(engineLog(result)).toContain(`-v ${hooks}:${containerPath(hooks)}:ro`);
+    expect(engineLog(result)).toContain(`-v ${config}:${containerPath(config)}:ro`);
+    expect(engineLog(result)).toContain("GIT_CONFIG_KEY_1=maintenance.auto");
   });
 
-  test("rw mode makes .git writable but keeps hooks read-only", () => {
+  test("ORCA_BOX_GIT=ro takes the whole .git away", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_GIT: "ro" });
+    const gitDir = gitCommonDir();
+    expect(engineLog(result)).toContain(`-v ${gitDir}:${containerPath(gitDir)}:ro`);
+    expect(engineLog(result)).not.toContain("GIT_CONFIG_KEY_1=maintenance.auto");
+  });
+
+  test("rw mode is what the box is made with", () => {
     const result = run(["claude"], {
       FAKE_EXISTING: "0",
       ORCA_BOX_GIT: "rw",
@@ -854,17 +869,14 @@ describe("running a box", () => {
     }
   });
 
-  test("the gh credentials are only mounted when asked for", () => {
-    const without = run(["claude"], { FAKE_EXISTING: "0" });
-    expect(without.log).not.toContain(ghDir());
-
+  test("the gh credentials are mounted by default, and kept out by ORCA_BOX_GH_AUTH=0", () => {
     const hosts = writeHosts("github.com");
     try {
-      const with_ = run(["claude"], {
-        FAKE_EXISTING: "0",
-        ORCA_BOX_GH_AUTH: "1",
-      });
+      const with_ = run(["claude"], { FAKE_EXISTING: "0" });
       expect(engineLog(with_)).toContain(`${ghDir()}:/home/node/.config/gh:ro`);
+
+      const without = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_GH_AUTH: "0" });
+      expect(without.log).not.toContain(ghDir());
     } finally {
       hosts();
     }
@@ -881,14 +893,11 @@ describe("running a box", () => {
   });
 
   test("the box says whether it was made with the gh credentials", () => {
-    const without = run(["claude"], { FAKE_EXISTING: "0" });
-    expect(without.log).toContain("orca.gh=0");
-
-    const with_ = run(["claude"], {
-      FAKE_EXISTING: "0",
-      ORCA_BOX_GH_AUTH: "1",
-    });
+    const with_ = run(["claude"], { FAKE_EXISTING: "0" });
     expect(with_.log).toContain("orca.gh=1");
+
+    const without = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_GH_AUTH: "0" });
+    expect(without.log).toContain("orca.gh=0");
   });
 
   test("the gh token is passed in the environment, not on the command line", () => {
@@ -962,9 +971,11 @@ describe("running a box", () => {
     expect(result.log).not.toContain("-e GH_TOKEN");
   });
 
-  test("the box says when the host's gh gave no token", () => {
+  test("the box says when the host's gh gave no token, and only when asked for", () => {
     // gh is set up on the host, but not logged in: say so, rather than
-    // let the agent find an unauthenticated gh.
+    // let the agent find an unauthenticated gh. With the default that is
+    // the state of things until someone runs gh auth login, so it is said
+    // only when the credentials were asked for.
     const hosts = writeHosts("github.com");
     try {
       const result = run(["claude"], {
@@ -974,6 +985,9 @@ describe("running a box", () => {
       });
       expect(result.output).toContain("gave no token");
       expect(result.output).toContain("orca-box login");
+
+      const quiet = run(["claude"], { FAKE_EXISTING: "0", FAKE_GH_TOKEN: "" });
+      expect(quiet.output).not.toContain("gave no token");
     } finally {
       hosts();
     }
@@ -986,7 +1000,6 @@ describe("running a box", () => {
     const result = run(["claude"], {
       FAKE_EXISTING: "1",
       FAKE_GH: "0",
-      ORCA_BOX_GH_AUTH: "1",
     });
     expect(result.output).toContain("started without your gh credentials");
     expect(result.output).toContain("orca-box archive");
@@ -1007,11 +1020,8 @@ describe("signed-in sites", () => {
       : join(home, ".config", "orca-box", "browser-auth");
   }
 
-  test("the states are only mounted when asked for", () => {
-    const without = run(["claude"], { FAKE_EXISTING: "0" });
-    expect(without.log).not.toContain("browser-auth");
-
-    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+  test("the states are mounted by default, and taken away by ORCA_BOX_BROWSER_AUTH=0", () => {
+    const with_ = run(["claude"], { FAKE_EXISTING: "0" });
     // Read-only, always: the box reads the cookies and writes none.
     expect(engineLog(with_)).toContain(
       `-v ${authDir()}:/home/node/.config/orca-box/browser-auth:ro`,
@@ -1020,59 +1030,67 @@ describe("signed-in sites", () => {
     expect(with_.log).toContain(
       "-e ORCA_BOX_BROWSER_AUTH_DIR=/home/node/.config/orca-box/browser-auth",
     );
+
+    const without = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "0" });
+    expect(without.log).not.toContain("browser-auth");
   });
 
   test("the folder is made in the home volume before the box", () => {
     // A folder the engine makes in a volume belongs to root, and the
     // box's user could not read what the host puts in it.
-    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    const result = run(["claude"], { FAKE_EXISTING: "0" });
     expect(engineLog(result)).toContain("_ .agents/skills .config/orca-box/browser-auth");
   });
 
   test("the box says whether it was made with the states", () => {
-    const without = run(["claude"], { FAKE_EXISTING: "0" });
-    expect(without.log).toContain("orca.auth=0");
-
-    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    const with_ = run(["claude"], { FAKE_EXISTING: "0" });
     expect(with_.log).toContain("orca.auth=1");
+
+    const without = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "0" });
+    expect(without.log).toContain("orca.auth=0");
   });
 
   test("a box made without the states says so", () => {
     // The states are a mount, so a box that is already running keeps the
     // mounts it was made with: say so, rather than let the agent look
     // for cookies that are not there and wonder why.
-    const result = run(["claude"], {
-      FAKE_EXISTING: "1",
-      FAKE_AUTH: "0",
-      ORCA_BOX_BROWSER_AUTH: "1",
-    });
+    const result = run(["claude"], { FAKE_EXISTING: "1", FAKE_AUTH: "0" });
     expect(result.output).toContain("started without your signed-in browser states");
     expect(result.output).toContain("orca-box archive");
   });
 
   test("a box made with them is left alone", () => {
-    const result = run(["claude"], {
-      FAKE_EXISTING: "1",
-      FAKE_AUTH: "1",
-      ORCA_BOX_BROWSER_AUTH: "1",
-    });
+    const result = run(["claude"], { FAKE_EXISTING: "1", FAKE_AUTH: "1" });
     expect(result.output).not.toContain("signed-in browser states");
     expect(result.log).not.toContain("PODMAN run -d");
   });
 
-  test("an empty folder is said so, with what to run", () => {
-    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
-    expect(result.output).toContain("has no states in it yet");
-    expect(result.output).toContain("browser-auth-export.mjs");
+  test("an empty folder is said so only when the states were asked for", () => {
+    // With the default an empty folder is how it is until something is
+    // exported, and saying so on every launch would be noise.
+    const quiet = run(["claude"], { FAKE_EXISTING: "0" });
+    expect(quiet.output).not.toContain("has no states in it yet");
+
+    const asked = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    expect(asked.output).toContain("has no states in it yet");
+    expect(asked.output).toContain("browser-auth-export.mjs");
   });
 
   test("the box's note says how to use them, and only when it has them", () => {
-    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    const with_ = run(["claude"], { FAKE_EXISTING: "0" });
     expect(with_.log).toContain("box-browser list");
     expect(with_.log).toContain("storageState");
 
-    const without = run(["claude"], { FAKE_EXISTING: "0" });
+    const without = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "0" });
     expect(without.log).not.toContain("box-browser");
+  });
+
+  test("the setup can take the states and the gh credentials away again", () => {
+    const help = run(["setup", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.output).toContain("--no-browser-auth");
+    expect(help.output).toContain("--no-gh-auth");
+    expect(help.output).toContain("--git=ro");
   });
 });
 

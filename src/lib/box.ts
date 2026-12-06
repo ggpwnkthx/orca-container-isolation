@@ -3,7 +3,7 @@
  *
  * The container sees the worktree, a shared home volume and the host's
  * skills. It cannot see the rest of the host. The .git directory is
- * read-only unless ORCA_BOX_GIT=rw.
+ * read-only only when ORCA_BOX_GIT=ro.
  */
 
 import {
@@ -20,7 +20,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { setting } from "./config.ts";
-import { ghConfigDir, hostGhToken } from "./gh.ts";
+import { ghAuthExplicit, ghConfigDir, hostGhToken } from "./gh.ts";
 import {
   boxIds,
   engineBinary,
@@ -44,6 +44,7 @@ import { resolveLaunch } from "./images.ts";
 import { chatLaunch } from "./chat.ts";
 import {
   BROWSER_AUTH_DIR,
+  browserAuthExplicit,
   browserAuthHomeDirs,
   browserAuthMounts,
   browserAuthStates,
@@ -152,7 +153,7 @@ export function ghMounts(): {
   token: string;
 } {
   const none = { mounts: [], env: [], vars: {}, token: "" };
-  if (setting("ORCA_BOX_GH_AUTH") !== "1") return none;
+  if (setting("ORCA_BOX_GH_AUTH") === "0") return none;
 
   const mounts: string[] = [];
   const env: string[] = [];
@@ -840,9 +841,17 @@ export async function runAgent(args: string[]): Promise<void> {
   // wanted).
   const auth = browserAuthMounts();
   const wantAuth = browserAuthWanted() ? "1" : "0";
-  if (wantAuth === "1" && auth.mounts.length > 0 && browserAuthStates() === 0) {
+  // Said only when the states were asked for: with the default, an empty
+  // folder is how it is until something is exported, and saying so on
+  // every launch would be noise.
+  if (
+    wantAuth === "1" &&
+    browserAuthExplicit() &&
+    auth.mounts.length > 0 &&
+    browserAuthStates() === 0
+  ) {
     warn(
-      `ORCA_BOX_BROWSER_AUTH=1, but ${BROWSER_AUTH_DIR} has no states in it yet.\n` +
+      `ORCA_BOX_BROWSER_AUTH is on, but ${BROWSER_AUTH_DIR} has no states in it yet.\n` +
         "    Export one from a browser you are signed in to, on the host:\n" +
         "    node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain <site>",
     );
@@ -850,13 +859,15 @@ export async function runAgent(args: string[]): Promise<void> {
   // Whether this box should have the GitHub credentials. It is a label on
   // the box, so a later launch can tell that the running box was made
   // without them (or with them, when they are no longer wanted).
-  const wantGh = setting("ORCA_BOX_GH_AUTH") === "1" ? "1" : "0";
+  const wantGh = setting("ORCA_BOX_GH_AUTH") === "0" ? "0" : "1";
 
   // The host's gh is set up, but gave no token: say so, rather than let
-  // the agent find an unauthenticated gh and wonder why. (Someone who
-  // signs in inside a box has no gh settings on the host, and is not
-  // told this every time.)
-  if (wantGh === "1" && !gh.token && gh.mounts.length > 0) {
+  // the agent find an unauthenticated gh and wonder why. Said only when
+  // the credentials were asked for: with the default, a host whose gh
+  // settings are there but whose token is not is not told on every
+  // launch. (Someone who signs in inside a box has no gh settings on the
+  // host at all, and is never told this.)
+  if (wantGh === "1" && !gh.token && gh.mounts.length > 0 && ghAuthExplicit()) {
     warn(
       "`gh auth token` gave no token on this host, so this box gets no gh token.\n" +
         "    Run gh auth login on the host, or sign in inside a box with orca-box login.",

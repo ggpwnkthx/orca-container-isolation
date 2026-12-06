@@ -27,6 +27,18 @@ export function ghConfigDir(): string {
   return join(xdg, "gh");
 }
 
+/**
+ * Did the user ask for the gh credentials, or is this the default?
+ *
+ * Only an explicit setting is worth a word when the host's gh has
+ * settings but gives no token: with the default, that is the state of
+ * things until someone runs `gh auth login`.
+ */
+export function ghAuthExplicit(): boolean {
+  const value = process.env.ORCA_BOX_GH_AUTH;
+  return value !== undefined && value !== "";
+}
+
 /** The token `gh auth token` gives on the host, or "" when there is none. */
 export function hostGhToken(): string {
   const gh = findGh();

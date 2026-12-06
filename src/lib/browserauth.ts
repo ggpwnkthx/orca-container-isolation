@@ -19,9 +19,14 @@
  * without a restart, because a bind mount is live.
  *
  * What this hands over is the account itself: whoever runs in a box can
- * read every cookie in the folder and use them from anywhere. So it is
- * off by default, the folder is read-only, and the states are kept out of
- * the worktree (a cookie in a repository is a cookie in git history).
+ * read every cookie in the folder and use them from anywhere. So the
+ * folder is read-only, the states are kept out of the worktree (a cookie
+ * in a repository is a cookie in git history), and ORCA_BOX_BROWSER_AUTH=0
+ * takes the folder away from the boxes.
+ *
+ * It is on by default, which costs nothing until something is exported:
+ * the folder is empty, and a box that has an empty folder is signed in to
+ * nothing. What is exported is the user's own decision, per site.
  */
 
 import { mkdirSync, readdirSync } from "node:fs";
@@ -41,7 +46,19 @@ export const BROWSER_AUTH_ENV = "ORCA_BOX_BROWSER_AUTH_DIR";
 
 /** Does a box get the host's signed-in states? */
 export function browserAuthWanted(): boolean {
-  return setting("ORCA_BOX_BROWSER_AUTH") === "1";
+  return setting("ORCA_BOX_BROWSER_AUTH") !== "0";
+}
+
+/**
+ * Did the user ask for the states, or is this the default?
+ *
+ * Only an explicit setting is worth a word when the folder is empty: with
+ * the default, an empty folder is the normal state of things until the
+ * user exports something.
+ */
+export function browserAuthExplicit(): boolean {
+  const value = process.env.ORCA_BOX_BROWSER_AUTH;
+  return value !== undefined && value !== "";
 }
 
 /**

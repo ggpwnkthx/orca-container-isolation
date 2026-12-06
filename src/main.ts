@@ -49,9 +49,11 @@ through the same command (model lists, chat, commit messages).
 
 What the container can see:
   - this worktree, read-write, at the same path as on the host
-  - the repo's shared .git directory, READ-ONLY by default. With
-    ORCA_BOX_GIT=rw (env, or ~/.config/orca-box/config) agents can stage and
-    commit; anything git could be made to execute on the host stays read-only.
+  - the repo's shared .git directory, read-write: agents can stage and
+    commit. Anything git could be made to execute on the host stays
+    read-only (hooks, config, info/, refs/tags, other worktrees). With
+    ORCA_BOX_GIT=ro (env, or ~/.config/orca-box/config) the whole .git is
+    read-only and you commit from Orca.
   - a named volume used as $HOME (agent logins), shared by all boxes
   - your skills, from the one folder ~/.agents/skills, mounted in the box
     at ~/.agents/skills; ~/.claude/skills, ~/.codex/skills and
@@ -64,18 +66,19 @@ What the container can see:
   - on Podman hosts, a rootless Podman of the box's own: podman, docker
     and docker-compose run containers inside the box (ORCA_BOX_NESTED=0
     to turn off).
-  - the GitHub CLI (gh). With ORCA_BOX_GH_AUTH=1 it also gets your gh
-    credentials: your gh settings folder is mounted read-only, and the
-    token \`gh auth token\` gives on the host is passed in the environment.
-    Whoever runs in the box can read that token, so only turn this on
-    when you want that.
+  - the GitHub CLI (gh), with your gh credentials: your gh settings
+    folder is mounted read-only, and the token \`gh auth token\` gives on
+    the host is passed in the environment. Whoever runs in the box can
+    read that token and use it from anywhere; ORCA_BOX_GH_AUTH=0 keeps
+    your credentials out.
   - the cookies of the sites you are signed in to in a browser on the
-    host, with ORCA_BOX_BROWSER_AUTH=1: the folder
-    ~/.config/orca-box/browser-auth (Playwright storageState files, one
+    host: ~/.config/orca-box/browser-auth (Playwright storageState files, one
     per site, exported by scripts/browser-auth-export.mjs) is mounted
     read-only, and \`box-browser\` in the box opens the browser with
-    them. Whoever runs in the box is signed in as you on those sites, so
-    only turn this on when you want that.
+    them. The folder is empty until you export something, so a box is
+    signed in to nothing until then. Whoever runs in the box is signed in
+    as you on the sites you have exported; ORCA_BOX_BROWSER_AUTH=0 takes
+    the folder away.
   - when Orca starts the agent itself for a chat or a bot, the files that
     launch names: its bridge extension and the probes it writes for pi to
     answer, the chat's scratch folder and instructions, a bot's tools
@@ -201,19 +204,26 @@ Options:
   --yolo              also set Claude/Codex/pi permissions in Orca to Yolo
                       (no prompts; the box is the boundary)
 
-  --git=rw            let agents stage and commit (default --git=ro:
-                      read-only .git; you commit from Orca). Saved in
+  --git=ro            take away the agents' ability to stage and commit
+                      (they can by default: hooks, git config and other
+                      worktrees stay read-only). Saved in
                       ~/.config/orca-box/config
   --gh-auth           give agents in the boxes your GitHub credentials, so
                       their gh commands are logged in as you. Read-only, and
-                      anyone in a box can read the token. Saved in
+                      anyone in a box can read the token. This is the
+                      default; --no-gh-auth takes it away. Saved in
                       ~/.config/orca-box/config
+  --no-gh-auth        don't give agents in the boxes your GitHub credentials.
+                      Saved in ~/.config/orca-box/config
   --browser-auth      give agents in the boxes the cookies of the sites you
                       are signed in to in a browser on this machine, as
                       Playwright storageState files in
                       ~/.config/orca-box/browser-auth (see
                       scripts/browser-auth-export.mjs). Read-only, and anyone
-                      in a box is signed in as you on those sites. Saved in
+                      in a box is signed in as you on those sites. This is the
+                      default; --no-browser-auth takes it away. Saved in
+                      ~/.config/orca-box/config
+  --no-browser-auth   don't give agents in the boxes those cookies. Saved in
                       ~/.config/orca-box/config
   --no-nested         don't let agents run containers inside their boxes.
                       They can by default on Podman hosts, with a rootless
@@ -260,8 +270,8 @@ function parseSetupOptions(args: string[]): SetupOptions {
     purge: false,
     yolo: false,
     gitMode: "",
-    ghAuth: false,
-    browserAuth: false,
+    ghAuth: "",
+    browserAuth: "",
     nested: "",
     installApp: true,
     appFrom: "",
@@ -291,10 +301,16 @@ function parseSetupOptions(args: string[]): SetupOptions {
         options.gitMode = arg.slice("--git=".length);
         break;
       case "--gh-auth":
-        options.ghAuth = true;
+        options.ghAuth = "1";
+        break;
+      case "--no-gh-auth":
+        options.ghAuth = "0";
         break;
       case "--browser-auth":
-        options.browserAuth = true;
+        options.browserAuth = "1";
+        break;
+      case "--no-browser-auth":
+        options.browserAuth = "0";
         break;
       case "--nested":
         options.nested = "1";
