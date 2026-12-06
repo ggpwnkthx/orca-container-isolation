@@ -7,6 +7,8 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.7]
+
 ### Changed
 - The skills come from one folder now: `~/.agents/skills` on the host is
   mounted in every box at each place the agents read skills from
