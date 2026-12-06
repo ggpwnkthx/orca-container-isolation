@@ -126,9 +126,12 @@ setup adds that folder to your PATH for you.
 
 | Option | What it does |
 | --- | --- |
-| `--git=rw` | let agents stage and commit (default: read-only `.git`) |
+| `--git=ro` | take away the agents' ability to stage and commit (they can by default) |
 | `--yolo` | set the agents to Yolo permissions (the container is the boundary). Orca has no Yolo mode for every agent: pi has none, and for it the permission is left as it was |
-| `--gh-auth` | give agents your GitHub credentials, read-only (boxes that are already running need `orca-box archive`) |
+| `--gh-auth` | give agents your GitHub credentials, read-only (on by default; boxes that are already running need `orca-box archive`) |
+| `--no-gh-auth` | don't give agents your GitHub credentials |
+| `--browser-auth` | give agents the cookies of the sites you are signed in to (on by default) |
+| `--no-browser-auth` | don't give agents those cookies |
 | `--no-nested` | don't let agents run containers inside their boxes (on by default on Podman hosts; see [Containers in the box](#containers-in-the-box)) |
 | `--nested` | turn nested containers back on after `--no-nested` |
 | `--no-orca-app` | don't download or update the Orca app |
@@ -139,7 +142,8 @@ setup adds that folder to your PATH for you.
 | `--no-orca` | don't change Orca's settings |
 | `--no-launch` | don't start Orca to apply its settings |
 
-`--git`, `--gh-auth` and `--no-nested` are saved in `~/.config/orca-box/config`.
+`--git`, `--gh-auth`, `--no-gh-auth`, `--browser-auth`, `--no-browser-auth` and
+`--no-nested` are saved in `~/.config/orca-box/config`.
 `orca-box setup --help` has the full list.
 
 Setup also takes a few environment variables:
@@ -229,9 +233,11 @@ Each agent gets its own box in each Orca workspace, in that agent's own
 image (see [The image](#the-image) below). The box sees:
 
 - the worktree, read-write, at the same path as on the host
-- the repo's shared `.git` directory, **read-only by default**; with
-  `ORCA_BOX_GIT=rw` agents may stage and commit, while everything git could
-  later be made to *execute* on the host stays read-only
+- the repo's shared `.git` directory, **read-write**: agents may stage and
+  commit, while everything git could later be made to *execute* on the
+  host stays read-only (hooks, config, `info/`, `refs/tags`, other
+  worktrees). `ORCA_BOX_GIT=ro` makes the whole `.git` read-only and you
+  commit from Orca
 - a named volume used as `$HOME`, shared by all boxes (so logins are shared)
 - your skills, from the one folder `~/.agents/skills`, mounted once in the
   box at `~/.agents/skills`; `~/.claude/skills`, `~/.codex/skills` and
@@ -242,9 +248,10 @@ image (see [The image](#the-image) below). The box sees:
   `ORCA_BOX_SKILLS=ro` makes it read-only, `ORCA_BOX_SKILLS=0` shares
   nothing. With the default, your host agents run the skills a box writes,
   so treat that folder as something the box may change.
-- the GitHub CLI; with `ORCA_BOX_GH_AUTH=1` it also gets your `gh`
-  credentials: your gh settings folder is mounted read-only, and the
+- the GitHub CLI, with your `gh` credentials: your gh settings folder is
+  mounted read-only, and the
   token `gh auth token` gives on the host is passed in the environment.
+  `ORCA_BOX_GH_AUTH=0` keeps them out of the boxes.
   gh is the one place that knows where its token is (the environment,
   the system credential store, or its own settings file), so it is the
   only thing asked. The host's `gh` is looked for beyond the PATH as
@@ -261,13 +268,15 @@ image (see [The image](#the-image) below). The box sees:
   that login is shared by all of them. On Docker Desktop, use VirtioFS
   file sharing: with the older gRPC-FUSE sharing the credential file
   belongs to root in the container, and the agent cannot read it.
-- with `ORCA_BOX_BROWSER_AUTH=1`, the cookies of the sites you are signed
-  in to in a browser on the host: `~/.config/orca-box/browser-auth` (the
-  Playwright `storageState` files
-  [`scripts/browser-auth-export.mjs`](scripts/browser-auth-export.mjs)
+- the cookies of the sites you are signed in to in a browser on the
+  host: `~/.config/orca-box/browser-auth` (the Playwright `storageState`
+  files [`scripts/browser-auth-export.mjs`](scripts/browser-auth-export.mjs)
   writes, one per site) is mounted read-only, and `box-browser` in the box
-  opens the browser with them. Off by default: whoever runs in a box is
-  signed in as you on those sites. See [Signed-in sites](#signed-in-sites).
+  opens the browser with them. The folder is empty until you export
+  something, so a box is signed in to nothing until then — but whoever
+  runs in a box is signed in as you on the sites you *have* exported.
+  `ORCA_BOX_BROWSER_AUTH=0` (or `orca-box setup --no-browser-auth`) takes
+  the folder away. See [Signed-in sites](#signed-in-sites).
 
 It cannot see the rest of your home directory, `~/.ssh`, or other repos.
 
@@ -421,16 +430,12 @@ HttpOnly ones, which are the ones a session is made of) and writes
 localStorage, which opens a tab on the site signed in and closes it
 again.
 
-Then turn it on, once:
-
-```sh
-orca-box setup --browser-auth     # or ORCA_BOX_BROWSER_AUTH=1 in ~/.config/orca-box/config
-```
-
-The folder is mounted **read-only** in every box, at
-`~/.config/orca-box/browser-auth`, and `ORCA_BOX_BROWSER_AUTH_DIR` says
-where. A state you export again shows up in a running box without a
-restart. In the box, `box-browser` uses them:
+That is all the setup there is: the folder is mounted **read-only** in
+every box already, at `~/.config/orca-box/browser-auth`, and
+`ORCA_BOX_BROWSER_AUTH_DIR` says where. Nothing is exported until you
+run the exporter, so until then a box has an empty folder and is signed
+in to nothing. A state you export again shows up in a running box
+without a restart. In the box, `box-browser` uses them:
 
 ```sh
 box-browser list                        # which sites there is a state for
@@ -449,10 +454,19 @@ module.exports = async ({ page, context, site }) => {
 ```
 
 What this hands over is the account: whoever runs in a box can read
-every cookie in that folder and use it from anywhere. So it is off by
-default, the mount is read-only, and the exporter refuses to write into a
-git repository. States go stale — a session that expires or is signed
-out on the host stops working in the box; export again.
+every cookie in that folder and use it from anywhere. So the mount is
+read-only, the exporter refuses to write into a git repository, and
+nothing at all is shared until you export a site yourself. To keep it
+that way, take the folder away from the boxes:
+
+```sh
+orca-box setup --no-browser-auth    # or ORCA_BOX_BROWSER_AUTH=0 in ~/.config/orca-box/config
+```
+
+Boxes that are already running keep the mounts they were made with, so
+run `orca-box archive` after turning it off. States go stale — a session
+that expires or is signed out on the host stops working in the box;
+export again.
 
 **On an SSH host** the browser is on your machine and the box is not, so
 the exporter runs here and the file has to get there:
@@ -662,17 +676,17 @@ over the file; the file wins over the defaults.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `ORCA_BOX_GIT` | `ro` | `ro` or `rw`: whether agents may commit |
+| `ORCA_BOX_GIT` | `rw` | `ro` or `rw`: whether agents may commit (`ro` makes the shared `.git` read-only) |
 | `ORCA_BOX_IDLE_SECONDS` | `120` | how long a box lives with nothing running |
 | `ORCA_BOX_MEMORY` | `8g` | memory limit per box (empty: no limit) |
 | `ORCA_BOX_IMAGE` | `localhost/orca-agents:latest` | the agent image |
 | `ORCA_BOX_HOME_VOLUME` | `orca-agent-home` | the named volume every box uses as `$HOME` |
 | `ORCA_BOX_SKILLS` | `rw` | `rw`, `ro` or `0`: whether a box may change your `~/.agents/skills` |
-| `ORCA_BOX_GH_AUTH` | `0` | `1` gives agents your `gh` credentials |
+| `ORCA_BOX_GH_AUTH` | `1` | `0` keeps your `gh` credentials out of the boxes |
 | `ORCA_BOX_NO_NEW_PRIVILEGES` | `1` | `0` drops `--security-opt no-new-privileges` (for engines that don't know it) |
 | `ORCA_BOX_SHM_SIZE` | `1g` | shared memory per box; the browser needs more than the 64MB the engines give (empty: the default) |
 | `ORCA_BOX_BROWSER` | `1` | `0` builds the image without the browser and Playwright |
-| `ORCA_BOX_BROWSER_AUTH` | `0` | `1` mounts `~/.config/orca-box/browser-auth` (the signed-in browser states you export) read-only in every box |
+| `ORCA_BOX_BROWSER_AUTH` | `1` | `0` keeps `~/.config/orca-box/browser-auth` (the signed-in browser states you export) out of the boxes |
 | `ORCA_BOX_AUTO_UPDATE` | `1` | `0` turns off the hourly background update check |
 | `ORCA_BOX_NESTED` | `1` | `0` takes away each box's rootless Podman of its own (it only exists on Podman hosts) |
 
