@@ -9,6 +9,7 @@
 import containerfileText from "../../container/Containerfile" with { type: "text" };
 import harnessText from "../../container/HarnessContainerfile" with { type: "text" };
 import chromiumText from "../../container/chromium.sh" with { type: "text" };
+import boxBrowserText from "../../container/box-browser.cjs" with { type: "text" };
 import bwrapText from "../../container/bwrap.sh" with { type: "text" };
 import dropCapsText from "../../container/drop-caps.c" with { type: "text" };
 
@@ -34,6 +35,16 @@ export function harnessContainerfile(): string {
  */
 export function chromiumWrapper(): string {
   return chromiumText;
+}
+
+/**
+ * The helper that opens the browser in the box signed in.
+ *
+ * A separate file in the build context, because the Containerfile copies
+ * it into the image.
+ */
+export function boxBrowserHelper(): string {
+  return boxBrowserText;
 }
 
 /**

@@ -40,8 +40,9 @@ import {
 } from "./engine.ts";
 import { BUILTIN_RECIPES } from "./harnesses.ts";
 import { buildBaseImage, harnessImage } from "./images.ts";
-import { bubblewrapWrapper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
+import { bubblewrapWrapper, boxBrowserHelper, containerfile, chromiumWrapper, dropCapsSource, harnessContainerfile } from "../assets/assets.ts";
 import { ghConfigDir, hostGhToken } from "./gh.ts";
+import { BROWSER_AUTH_DIR, browserAuthStates } from "./browserauth.ts";
 import { configure, runningOrca, runtimeFile, userDataDir } from "./orca.ts";
 import { isLinux, isMac, isWindows } from "./platform.ts";
 import { currentProgram, paths, type Paths } from "./paths.ts";
@@ -55,6 +56,7 @@ export interface SetupOptions {
   yolo: boolean;
   gitMode: string;
   ghAuth: boolean;
+  browserAuth: boolean;
   nested: "" | "0" | "1";
   installApp: boolean;
   appFrom: string;
@@ -285,7 +287,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
 
 /** Install orca-box: the commands, the image and Orca's settings. */
 export async function setup(options: SetupOptions): Promise<void> {
-  const { data, bin, program, containerfile: containerfilePath, harnessContainerfile: harnessPath, chromium: chromiumPath } = paths();
+  const { data, bin, program, containerfile: containerfilePath, harnessContainerfile: harnessPath, chromium: chromiumPath, boxBrowser: boxBrowserPath } = paths();
 
   // --- checks -------------------------------------------------------------
   if (process.getuid?.() === 0) {
@@ -401,6 +403,7 @@ export async function setup(options: SetupOptions): Promise<void> {
       containerfile: containerfilePath,
       harnessContainerfile: harnessPath,
       chromium: chromiumPath,
+      boxBrowser: boxBrowserPath,
     },
     currentProgram(),
   );
@@ -425,6 +428,21 @@ export async function setup(options: SetupOptions): Promise<void> {
     plain("    no-new-privileges and SELinux labels. --no-nested turns this off.");
   } else if (options.nested === "0") {
     say("Agents can't run containers in their boxes (--nested turns this on)");
+  }
+  if (options.browserAuth) {
+    setConfig("ORCA_BOX_BROWSER_AUTH", "1");
+    say(
+      "Agents in the boxes can use the cookies of the sites you are signed in to (read-only; anyone in a box is signed in as you)",
+    );
+    plain(`    ${BROWSER_AUTH_DIR} is mounted read-only in every box; box-browser`);
+    plain("    in the box opens the browser with the states it holds.");
+    if (browserAuthStates() === 0) {
+      plain("    There are no states in it yet. Export one from a browser you are");
+      plain("    signed in to, on this machine:");
+      plain("    node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain <site>");
+    }
+    plain("    Boxes that are already running keep the mounts they were made with;");
+    plain("    run orca-box archive to start them again.");
   }
   if (options.ghAuth) {
     setConfig("ORCA_BOX_GH_AUTH", "1");
@@ -567,6 +585,10 @@ export function installFiles(target: Paths, source: string): void {
   // sandbox.
   writeFileSync(target.chromium, chromiumWrapper());
   chmodSync(target.chromium, 0o755);
+  // And the helper that opens that browser signed in, from the states
+  // the host exports.
+  writeFileSync(target.boxBrowser, boxBrowserHelper());
+  chmodSync(target.boxBrowser, 0o755);
   // The Containerfile copies these into the image too: bubblewrap is
   // started through the wrapper, which drops the capabilities the box's
   // user holds, and the helper does the dropping.

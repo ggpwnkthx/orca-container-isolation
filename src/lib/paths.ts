@@ -23,6 +23,8 @@ export interface Paths {
   harnessContainerfile: string;
   /** Where the browser wrapper for the image goes. */
   chromium: string;
+  /** Where the helper that opens the browser signed in goes. */
+  boxBrowser: string;
 }
 
 /** The program's paths, for this machine and this user. */
@@ -36,6 +38,7 @@ export function paths(): Paths {
     containerfile: join(data, "Containerfile"),
     harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
+    boxBrowser: join(data, "box-browser.cjs"),
   };
 }
 

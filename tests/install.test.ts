@@ -58,6 +58,7 @@ function scratch(): { dir: string; source: string; target: Paths } {
     containerfile: join(data, "Containerfile"),
     harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
+    boxBrowser: join(data, "box-browser.cjs"),
   };
   return { dir, source, target };
 }
@@ -87,6 +88,7 @@ describe("the installed files", () => {
       expect(existsSync(target.containerfile)).toBe(true);
       expect(existsSync(target.harnessContainerfile)).toBe(true);
       expect(existsSync(target.chromium)).toBe(true);
+      expect(existsSync(target.boxBrowser)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -171,6 +173,7 @@ describe("on a Windows machine", () => {
         // The two files the box needs are beside the program.
         expect(existsSync(target.containerfile)).toBe(true);
         expect(existsSync(target.chromium)).toBe(true);
+        expect(existsSync(target.boxBrowser)).toBe(true);
 
         // And a subcommand started through it is that subcommand.
         const proc = Bun.spawnSync(
@@ -212,6 +215,7 @@ function windowsFolders(local: string, root: string): Paths {
     containerfile: join(data, "Containerfile"),
     harnessContainerfile: join(data, "HarnessContainerfile"),
     chromium: join(data, "chromium.sh"),
+    boxBrowser: join(data, "box-browser.cjs"),
   };
 }
 

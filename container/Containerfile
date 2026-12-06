@@ -165,6 +165,21 @@ USER root
 COPY chromium.sh /usr/local/bin/chromium
 RUN chmod 755 /usr/local/bin/chromium
 
+# The browser, signed in.
+#
+# The wrapper above gives every run a profile of its own, so the browser
+# in a box is never signed in to anything. The host can export the
+# cookies of a browser it is signed in to (Orca's own, or any Chromium
+# with a debugging port) as Playwright storageState files, one per site,
+# and orca-box mounts that folder read-only when ORCA_BOX_BROWSER_AUTH=1.
+# box-browser is how the agents use those files: it opens a page with
+# them, hands a script a signed-in page, or writes a cookie jar for curl.
+#
+# It needs Playwright, so in an image built with ORCA_BOX_BROWSER=0 it
+# says so and stops.
+COPY box-browser.cjs /usr/local/bin/box-browser
+RUN chmod 755 /usr/local/bin/box-browser
+
 # Containers inside the box (ORCA_BOX_NESTED=1): a rootless Podman of
 # the box's own, with the docker command, docker compose and
 # docker-compose talking to it. Fedora carries the newest Podman and

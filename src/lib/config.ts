@@ -25,6 +25,7 @@ export const SETTINGS_KEYS = [
   "ORCA_BOX_NO_NEW_PRIVILEGES",
   "ORCA_BOX_SHM_SIZE",
   "ORCA_BOX_BROWSER",
+  "ORCA_BOX_BROWSER_AUTH",
   "ORCA_BOX_AUTO_UPDATE",
   "ORCA_BOX_NESTED",
 ] as const;
@@ -46,6 +47,10 @@ const DEFAULTS: Record<SettingKey, string> = {
   ORCA_BOX_SHM_SIZE: "1g",
   // The image gets a browser (and Playwright) unless this is 0.
   ORCA_BOX_BROWSER: "1",
+  // The folder of signed-in browser states (Playwright storageState
+  // files, one per site) that the host exports, mounted read-only in
+  // every box. Off by default: whoever runs in a box is signed in as you.
+  ORCA_BOX_BROWSER_AUTH: "0",
   // Check for an update at most once an hour, in the background.
   ORCA_BOX_AUTO_UPDATE: "1",
   // Containers inside the boxes (rootless Podman; Podman hosts only).

@@ -9,6 +9,11 @@ declare module "*chromium.sh" {
   export default content;
 }
 
+declare module "*box-browser.cjs" {
+  const content: string;
+  export default content;
+}
+
 declare module "*bwrap.sh" {
   const content: string;
   export default content;

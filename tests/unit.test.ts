@@ -309,6 +309,18 @@ describe("the agent image", () => {
     expect(script).toContain("/usr/local/lib/chromium/chrome");
   });
 
+  test("the image has box-browser, for the states the host exports", async () => {
+    const { containerfile, boxBrowserHelper } = await import("../src/assets/assets.ts");
+    // The helper is copied into the image beside the browser wrapper.
+    expect(containerfile()).toContain("COPY box-browser.cjs /usr/local/bin/box-browser");
+    const helper = boxBrowserHelper();
+    // It reads Playwright storageState files, and writes a cookie jar
+    // curl can read (HttpOnly cookies included: they are the session).
+    expect(helper).toContain("storageState");
+    expect(helper).toContain("#HttpOnly_");
+    expect(helper).toContain("ORCA_BOX_BROWSER_AUTH_DIR");
+  });
+
   test("the skill folders are the ones each agent reads", async () => {
     const { SKILL_DIRS, SKILL_LINKS, SKILLS_DIR, SKILLS_MOUNT_DIR } = await import("../src/lib/skills.ts");
     expect(SKILL_DIRS).toEqual([
@@ -958,6 +970,83 @@ describe("running a box", () => {
     const { output, code } = run(["claude"], { ORCA_BOX_GIT: "maybe" });
     expect(output).toContain("ORCA_BOX_GIT must be ro or rw");
     expect(code).toBe(2);
+  });
+});
+
+describe("signed-in sites", () => {
+  /** The folder the states are exported into, on the host. */
+  function authDir(): string {
+    return isWindows()
+      ? join(home, "AppData", "Roaming", "orca-box", "browser-auth")
+      : join(home, ".config", "orca-box", "browser-auth");
+  }
+
+  test("the states are only mounted when asked for", () => {
+    const without = run(["claude"], { FAKE_EXISTING: "0" });
+    expect(without.log).not.toContain("browser-auth");
+
+    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    // Read-only, always: the box reads the cookies and writes none.
+    expect(engineLog(with_)).toContain(
+      `-v ${authDir()}:/home/node/.config/orca-box/browser-auth:ro`,
+    );
+    // And the box is told where they are, for box-browser.
+    expect(with_.log).toContain(
+      "-e ORCA_BOX_BROWSER_AUTH_DIR=/home/node/.config/orca-box/browser-auth",
+    );
+  });
+
+  test("the folder is made in the home volume before the box", () => {
+    // A folder the engine makes in a volume belongs to root, and the
+    // box's user could not read what the host puts in it.
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    expect(engineLog(result)).toContain("_ .agents/skills .config/orca-box/browser-auth");
+  });
+
+  test("the box says whether it was made with the states", () => {
+    const without = run(["claude"], { FAKE_EXISTING: "0" });
+    expect(without.log).toContain("orca.auth=0");
+
+    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    expect(with_.log).toContain("orca.auth=1");
+  });
+
+  test("a box made without the states says so", () => {
+    // The states are a mount, so a box that is already running keeps the
+    // mounts it was made with: say so, rather than let the agent look
+    // for cookies that are not there and wonder why.
+    const result = run(["claude"], {
+      FAKE_EXISTING: "1",
+      FAKE_AUTH: "0",
+      ORCA_BOX_BROWSER_AUTH: "1",
+    });
+    expect(result.output).toContain("started without your signed-in browser states");
+    expect(result.output).toContain("orca-box archive");
+  });
+
+  test("a box made with them is left alone", () => {
+    const result = run(["claude"], {
+      FAKE_EXISTING: "1",
+      FAKE_AUTH: "1",
+      ORCA_BOX_BROWSER_AUTH: "1",
+    });
+    expect(result.output).not.toContain("signed-in browser states");
+    expect(result.log).not.toContain("PODMAN run -d");
+  });
+
+  test("an empty folder is said so, with what to run", () => {
+    const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    expect(result.output).toContain("has no states in it yet");
+    expect(result.output).toContain("browser-auth-export.mjs");
+  });
+
+  test("the box's note says how to use them, and only when it has them", () => {
+    const with_ = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_BROWSER_AUTH: "1" });
+    expect(with_.log).toContain("box-browser list");
+    expect(with_.log).toContain("storageState");
+
+    const without = run(["claude"], { FAKE_EXISTING: "0" });
+    expect(without.log).not.toContain("box-browser");
   });
 });
 

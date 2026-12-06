@@ -15,6 +15,8 @@
  *   FAKE_EXISTING   1 (default) if a box already exists, 0 if not
  *   FAKE_GIT        the git mode of the existing box (ro/rw)
  *   FAKE_GH         whether the existing box has the gh credentials (0/1)
+ *   FAKE_AUTH       whether the existing box has the signed-in browser
+ *                   states (0/1)
  *   FAKE_NESTED     whether the existing box has nested containers (0/1)
  *   FAKE_CHAT       whether the existing box has Orca's chat folders (0/1)
  *   FAKE_CHAT_MOUNTS  the chat mounts the existing box was made with,
@@ -184,6 +186,8 @@ switch (args[0]) {
       if (existing === "1") console.log(`${ended ? "false" : "true"} 2 ${git}`);
     } else if (format.includes("orca.gh")) {
       console.log(gh);
+    } else if (format.includes("orca.auth")) {
+      console.log(process.env.FAKE_AUTH ?? "0");
     } else if (format.includes("orca.nested")) {
       console.log(process.env.FAKE_NESTED ?? "1");
     } else if (format.includes("orca.chat.mounts")) {

@@ -69,6 +69,13 @@ What the container can see:
     token \`gh auth token\` gives on the host is passed in the environment.
     Whoever runs in the box can read that token, so only turn this on
     when you want that.
+  - the cookies of the sites you are signed in to in a browser on the
+    host, with ORCA_BOX_BROWSER_AUTH=1: the folder
+    ~/.config/orca-box/browser-auth (Playwright storageState files, one
+    per site, exported by scripts/browser-auth-export.mjs) is mounted
+    read-only, and \`box-browser\` in the box opens the browser with
+    them. Whoever runs in the box is signed in as you on those sites, so
+    only turn this on when you want that.
   - when Orca starts the agent itself for a chat or a bot, the files that
     launch names: its bridge extension and the probes it writes for pi to
     answer, the chat's scratch folder and instructions, a bot's tools
@@ -201,6 +208,13 @@ Options:
                       their gh commands are logged in as you. Read-only, and
                       anyone in a box can read the token. Saved in
                       ~/.config/orca-box/config
+  --browser-auth      give agents in the boxes the cookies of the sites you
+                      are signed in to in a browser on this machine, as
+                      Playwright storageState files in
+                      ~/.config/orca-box/browser-auth (see
+                      scripts/browser-auth-export.mjs). Read-only, and anyone
+                      in a box is signed in as you on those sites. Saved in
+                      ~/.config/orca-box/config
   --no-nested         don't let agents run containers inside their boxes.
                       They can by default on Podman hosts, with a rootless
                       Podman of the box's own: the boxes keep
@@ -247,6 +261,7 @@ function parseSetupOptions(args: string[]): SetupOptions {
     yolo: false,
     gitMode: "",
     ghAuth: false,
+    browserAuth: false,
     nested: "",
     installApp: true,
     appFrom: "",
@@ -277,6 +292,9 @@ function parseSetupOptions(args: string[]): SetupOptions {
         break;
       case "--gh-auth":
         options.ghAuth = true;
+        break;
+      case "--browser-auth":
+        options.browserAuth = true;
         break;
       case "--nested":
         options.nested = "1";

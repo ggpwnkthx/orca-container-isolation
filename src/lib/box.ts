@@ -42,6 +42,13 @@ import {
 } from "./engine.ts";
 import { resolveLaunch } from "./images.ts";
 import { chatLaunch } from "./chat.ts";
+import {
+  BROWSER_AUTH_DIR,
+  browserAuthHomeDirs,
+  browserAuthMounts,
+  browserAuthStates,
+  browserAuthWanted,
+} from "./browserauth.ts";
 import { skillHomeDirs, skillHomeLinks, skillMounts, skillsShared, skillsWritable } from "./skills.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
@@ -581,7 +588,11 @@ export class BoxLock {
  * used to hide them, and now the link takes the place.
  */
 function prepareBoxHome(image: string): void {
-  const moved = prepareHome(image, skillHomeDirs(), skillHomeLinks());
+  const moved = prepareHome(
+    image,
+    [...skillHomeDirs(), ...browserAuthHomeDirs()],
+    skillHomeLinks(),
+  );
   if (moved.length === 0) return;
   warn(
     `A box had skills of its own in ${moved.join(", ")}, where the host's skills go now.\n` +
@@ -618,6 +629,21 @@ are links to it, so every agent reads the same skills. Install a skill
 here and it is gone when this box goes. A skill installed on the host
 shows up here without a restart.
 `;
+  // The signed-in states, for the agents asked to look at a site the user
+  // is signed in to. Only when the box has the folder: saying otherwise
+  // would send an agent looking for cookies that are not there.
+  const auth = !browserAuthWanted()
+    ? ""
+    : `
+The host exported the cookies of the sites it is signed in to, as
+Playwright storageState files in ~/.config/orca-box/browser-auth
+(${browserAuthStates()} there now, mounted read-only). box-browser uses
+them: \`box-browser list\`, \`box-browser open <site> <url>\`,
+\`box-browser run <site> <script.cjs>\`, and \`box-browser jar <site>\`
+for a cookie jar curl can read. A state the host exports again shows up
+here without a restart. Whoever can read that folder is signed in as the
+user on those sites, so nothing else belongs in it.
+`;
   return `# This box
 
 Made by orca-box ${VERSION}.
@@ -630,7 +656,7 @@ Everything else -- /tmp, /usr/local, and the rest of the container's own
 filesystem -- belongs to this box alone, and goes when the box goes. A
 box with nothing running in it is thrown away after a couple of minutes,
 and the next launch makes a new one, with an empty /tmp.
-${skills}
+${skills}${auth}
 So put anything that has to survive in the home folder or in the
 worktree. TMPDIR points at this box's own scratch folder in the home
 folder, which survives too.
@@ -808,6 +834,19 @@ export async function runAgent(args: string[]): Promise<void> {
   }
   const skills = skillMounts();
   const gh = ghMounts();
+  // The signed-in browser states, if the user asked for them. Read-only,
+  // and a label on the box, so a later launch can tell that the running
+  // box was made without them (or with them, when they are no longer
+  // wanted).
+  const auth = browserAuthMounts();
+  const wantAuth = browserAuthWanted() ? "1" : "0";
+  if (wantAuth === "1" && auth.mounts.length > 0 && browserAuthStates() === 0) {
+    warn(
+      `ORCA_BOX_BROWSER_AUTH=1, but ${BROWSER_AUTH_DIR} has no states in it yet.\n` +
+        "    Export one from a browser you are signed in to, on the host:\n" +
+        "    node scripts/browser-auth-export.mjs --cdp http://127.0.0.1:9222 --domain <site>",
+    );
+  }
   // Whether this box should have the GitHub credentials. It is a label on
   // the box, so a later launch can tell that the running box was made
   // without them (or with them, when they are no longer wanted).
@@ -844,6 +883,9 @@ export async function runAgent(args: string[]): Promise<void> {
     // anyone who looks at the box.
     "-e",
     `ORCA_BOX_VERSION=${VERSION}`,
+    // The host's signed-in browser states, when they are wanted.
+    ...auth.mounts,
+    ...auth.env,
   ];
 
   // The name of the box, and the scratch folder it gets. The scratch
@@ -913,6 +955,8 @@ export async function runAgent(args: string[]): Promise<void> {
         `orca.version=${VERSION}`,
         "--label",
         `orca.gh=${wantGh}`,
+        "--label",
+        `orca.auth=${wantAuth}`,
         "--label",
         `orca.nested=${wantNested}`,
         // Whether the box has Orca's chat folders in it, and which ones:
@@ -1022,6 +1066,7 @@ export async function runAgent(args: string[]): Promise<void> {
   // for as long as it runs.
   for (const [label, want, what] of [
     ["orca.gh", wantGh, "your gh credentials"],
+    ["orca.auth", wantAuth, "your signed-in browser states"],
     ["orca.nested", wantNested, "nested containers"],
   ] as const) {
     const have = boxLabel(name, label);
