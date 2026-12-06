@@ -310,7 +310,7 @@ describe("the agent image", () => {
   });
 
   test("the skill folders are the ones each agent reads", async () => {
-    const { SKILL_DIRS, SKILLS_DIR } = await import("../src/lib/skills.ts");
+    const { SKILL_DIRS, SKILL_LINKS, SKILLS_DIR, SKILLS_MOUNT_DIR } = await import("../src/lib/skills.ts");
     expect(SKILL_DIRS).toEqual([
       ".agents/skills",
       ".claude/skills",
@@ -319,6 +319,18 @@ describe("the agent image", () => {
     ]);
     // One folder on the host, wherever the agents look for them in the box.
     expect(SKILLS_DIR.endsWith(join(".agents", "skills"))).toBe(true);
+    // It is mounted once, and the other places are links to that mount:
+    // a harness that reads two of them (pi reads .pi and .agents) would
+    // otherwise find every skill twice and call it a collision.
+    expect(SKILLS_MOUNT_DIR).toBe(".agents/skills");
+    expect(SKILL_LINKS).toEqual([
+      { dir: ".claude/skills", target: "../.agents/skills" },
+      { dir: ".codex/skills", target: "../.agents/skills" },
+      { dir: ".pi/agent/skills", target: "../../.agents/skills" },
+    ]);
+    expect([SKILLS_MOUNT_DIR, ...SKILL_LINKS.map((link) => link.dir)].sort()).toEqual(
+      [...SKILL_DIRS].sort(),
+    );
   });
 });
 
@@ -758,13 +770,21 @@ describe("running a box", () => {
     expect(engineLog(result)).toContain("GIT_CONFIG_KEY_1=maintenance.auto");
   });
 
-  test("the host's one skills folder is mounted where every agent reads skills", () => {
+  test("the host's one skills folder is mounted once, and linked where the agents read it", () => {
     const result = run(["claude"], { FAKE_EXISTING: "0" });
     // The host side of the mount is the path as the system writes it.
     const skills = join(home, ".agents/skills");
-    for (const dir of [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
-      expect(engineLog(result)).toContain(`-v ${skills}:/home/node/${dir} `);
+    expect(engineLog(result)).toContain(`-v ${skills}:/home/node/.agents/skills `);
+    // Once: a second mount of the same folder at ~/.pi/agent/skills has
+    // pi reading every skill twice, and warning about each one.
+    for (const dir of [".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
+      expect(engineLog(result)).not.toContain(`-v ${skills}:/home/node/${dir}`);
     }
+    // The other three places are links to the mount, made in the home
+    // volume before the box.
+    expect(engineLog(result)).toContain(".claude/skills ../.agents/skills");
+    expect(engineLog(result)).toContain(".codex/skills ../.agents/skills");
+    expect(engineLog(result)).toContain(".pi/agent/skills ../../.agents/skills");
     // Read-write by default: a skill installed in a box lands in the
     // user's home folder, not in the box's volume.
     expect(engineLog(result)).not.toContain(`-v ${skills}:/home/node/.agents/skills:ro`);
@@ -778,9 +798,10 @@ describe("running a box", () => {
   test("ORCA_BOX_SKILLS=ro mounts the skills read-only", () => {
     const result = run(["claude"], { FAKE_EXISTING: "0", ORCA_BOX_SKILLS: "ro" });
     const skills = join(home, ".agents/skills");
-    for (const dir of [".agents/skills", ".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
-      expect(engineLog(result)).toContain(`-v ${skills}:/home/node/${dir}:ro`);
-    }
+    expect(engineLog(result)).toContain(`-v ${skills}:/home/node/.agents/skills:ro`);
+    // Still one mount, still linked.
+    expect(engineLog(result)).not.toContain(`-v ${skills}:/home/node/.pi/agent/skills`);
+    expect(engineLog(result)).toContain(".pi/agent/skills ../../.agents/skills");
   });
 
   test("ORCA_BOX_SKILLS=0 turns the skill mounts off", () => {
@@ -789,6 +810,10 @@ describe("running a box", () => {
       ORCA_BOX_SKILLS: "0",
     });
     expect(log).not.toContain(".agents/skills");
+    // No links either: a box with its own skills keeps them where they are.
+    for (const dir of [".claude/skills", ".codex/skills", ".pi/agent/skills"]) {
+      expect(log).not.toContain(dir);
+    }
   });
 
   test("the gh credentials are only mounted when asked for", () => {

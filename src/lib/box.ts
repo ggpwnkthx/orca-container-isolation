@@ -42,7 +42,7 @@ import {
 } from "./engine.ts";
 import { resolveLaunch } from "./images.ts";
 import { chatLaunch } from "./chat.ts";
-import { SKILL_DIRS, skillMounts, skillsShared, skillsWritable } from "./skills.ts";
+import { skillHomeDirs, skillHomeLinks, skillMounts, skillsShared, skillsWritable } from "./skills.ts";
 import { VERSION } from "./version.ts";
 import { isShareableOnMac, isWindows } from "./platform.ts";
 import { containerPath } from "./hostpath.ts";
@@ -573,6 +573,23 @@ export class BoxLock {
 }
 
 /**
+ * Make the home volume ready for a box, and say what that cost.
+ *
+ * The skills are mounted once, at ~/.agents/skills, and the other places
+ * the harnesses read are links to it. A box that had skills of its own in
+ * one of those places keeps them, under a name nothing reads: the mount
+ * used to hide them, and now the link takes the place.
+ */
+function prepareBoxHome(image: string): void {
+  const moved = prepareHome(image, skillHomeDirs(), skillHomeLinks());
+  if (moved.length === 0) return;
+  warn(
+    `A box had skills of its own in ${moved.join(", ")}, where the host's skills go now.\n` +
+      "    They are still in the home volume, under those names with .box-local on the end.",
+  );
+}
+
+/**
  * The note the box leaves for the agents in it.
  *
  * It says what survives and what does not, because the answer is not
@@ -588,18 +605,18 @@ export function boxNote(): string {
     ? ""
     : skillsWritable()
       ? `
-The skills in ~/.agents/skills, ~/.claude/skills, ~/.codex/skills and
-~/.pi/agent/skills are all one folder of the host's, ~/.agents/skills,
-mounted at those four places. A skill you install here is in the user's
-home folder on the host, and a skill installed on the host shows up here
-without a restart.
+The skills in ~/.agents/skills are the host's, ~/.agents/skills mounted
+here. ~/.claude/skills, ~/.codex/skills and ~/.pi/agent/skills are links
+to it, so every agent reads the same skills. A skill you install here is
+in the user's home folder on the host, and a skill installed on the host
+shows up here without a restart.
 `
       : `
-The skills in ~/.agents/skills, ~/.claude/skills, ~/.codex/skills and
-~/.pi/agent/skills are all one folder of the host's, ~/.agents/skills,
-mounted read-only at those four places: install a skill here and it is
-gone when this box goes. A skill installed on the host shows up here
-without a restart.
+The skills in ~/.agents/skills are the host's, ~/.agents/skills mounted
+here read-only. ~/.claude/skills, ~/.codex/skills and ~/.pi/agent/skills
+are links to it, so every agent reads the same skills. Install a skill
+here and it is gone when this box goes. A skill installed on the host
+shows up here without a restart.
 `;
   return `# This box
 
@@ -842,7 +859,7 @@ export async function runAgent(args: string[]): Promise<void> {
   if (nested) common.push(...nestedArgs(name));
 
   if (!target.worktree) {
-    prepareHome(image, skillsShared() ? SKILL_DIRS : []);
+    prepareBoxHome(image);
     const proc = spawnEngine(
       [
         "run",
@@ -878,7 +895,7 @@ export async function runAgent(args: string[]): Promise<void> {
     ];
     const git = gitMounts(target, gitMode);
     mounts.push(...git.mounts);
-    prepareHome(image, skillsShared() ? SKILL_DIRS : []);
+    prepareBoxHome(image);
     const proc = spawnEngine(
       [
         "run",

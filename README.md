@@ -233,9 +233,10 @@ image (see [The image](#the-image) below). The box sees:
   `ORCA_BOX_GIT=rw` agents may stage and commit, while everything git could
   later be made to *execute* on the host stays read-only
 - a named volume used as `$HOME`, shared by all boxes (so logins are shared)
-- your skills, from the one folder `~/.agents/skills`, mounted at every
-  place the agents read skills from (`~/.agents/skills`, `~/.claude/skills`,
-  `~/.codex/skills`, `~/.pi/agent/skills`), **read-write by default**: a
+- your skills, from the one folder `~/.agents/skills`, mounted once in the
+  box at `~/.agents/skills`; `~/.claude/skills`, `~/.codex/skills` and
+  `~/.pi/agent/skills` are links to it, so every agent reads the same
+  skills and each skill is found once, **read-write by default**: a
   skill an agent installs in a box is in your home folder, and a skill you
   install on the host shows up in a running box without a restart.
   `ORCA_BOX_SKILLS=ro` makes it read-only, `ORCA_BOX_SKILLS=0` shares

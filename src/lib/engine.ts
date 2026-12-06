@@ -515,10 +515,16 @@ export function userArgs(): string[] {
   }
 }
 
+/** A link to make in the home volume: `dir` (relative to home) -> `target`. */
+export interface HomeLink {
+  dir: string;
+  target: string;
+}
+
 /**
  * Make the shared home volume ready for a box.
  *
- * Two things, both done in a throwaway container before the box is made:
+ * Three things, all done in a throwaway container before the box is made:
  *
  *   - on Docker, where the user the agents run as is not the image's
  *     UID 1000, the volume belongs to them;
@@ -528,8 +534,20 @@ export function userArgs(): string[] {
  *     folder of root's would keep the box's user from writing skills into
  *     its own home once the mount is gone -- with ORCA_BOX_SKILLS=0, or
  *     after a version that mounts them somewhere else.
+ *   - the links (`links`) are there, so that the places the harnesses
+ *     read skills from are all the one mounted folder. A link is made
+ *     whatever is in the way, except a folder with something in it: that
+ *     is a box's own skills, from a version that mounted over it, and it
+ *     is moved aside rather than lost.
+ *
+ * Returns the folders it moved aside, as the box sees them, so that the
+ * caller can say so.
  */
-export function prepareHome(image: string, dirs: string[] = []): void {
+export function prepareHome(
+  image: string,
+  dirs: string[] = [],
+  links: HomeLink[] = [],
+): string[] {
   const volume = setting("ORCA_BOX_HOME_VOLUME");
 
   let owner = "";
@@ -571,8 +589,30 @@ export function prepareHome(image: string, dirs: string[] = []): void {
     );
   }
 
-  if (dirs.length === 0) return;
-  Bun.spawnSync(
+  if (dirs.length === 0 && links.length === 0) return [];
+  if (dirs.length > 0) {
+    Bun.spawnSync(
+      [
+        engineBinary(),
+        "run",
+        "--rm",
+        ...userArgs(),
+        "-v",
+        `${volume}:/home/node`,
+        image,
+        "sh",
+        "-c",
+        'for d in "$@"; do mkdir -p "/home/node/$d"; done',
+        "_",
+        ...dirs,
+      ],
+      { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
+    );
+  }
+  if (links.length === 0) return [];
+  // The links. Each is two arguments (the folder, then what it points
+  // at), so that a path with a space in it is still one path.
+  const linked = Bun.spawnSync(
     [
       engineBinary(),
       "run",
@@ -583,12 +623,39 @@ export function prepareHome(image: string, dirs: string[] = []): void {
       image,
       "sh",
       "-c",
-      'for d in "$@"; do mkdir -p "/home/node/$d"; done',
+      `while [ $# -ge 2 ]; do
+  d="/home/node/$1"; t="$2"; shift 2
+  mkdir -p "$(dirname "$d")"
+  if [ -L "$d" ]; then
+    ln -sfn "$t" "$d"
+    continue
+  fi
+  if [ -d "$d" ]; then
+    # Nothing in it: the folder the mount used to land on.
+    if [ -z "$(ls -A "$d")" ]; then
+      rmdir "$d"
+    fi
+  fi
+  if [ -e "$d" ]; then
+    # A box's own skills, which a mount used to hide. Out of the way,
+    # under a name nothing reads, and never over another one.
+    b="$d.box-local"; n=0
+    while [ -e "$b" ] || [ -L "$b" ]; do n=$((n + 1)); b="$d.box-local.$n"; done
+    mv "$d" "$b"
+    echo "\${b#/home/node/}"
+  fi
+  ln -s "$t" "$d"
+done`,
       "_",
-      ...dirs,
+      ...links.flatMap((link) => [link.dir, link.target]),
     ],
-    { stdout: "ignore", stderr: "ignore", stdin: "ignore" },
+    { stdout: "pipe", stderr: "ignore", stdin: "ignore" },
   );
+  return linked.stdout
+    .toString()
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 /**

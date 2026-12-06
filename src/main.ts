@@ -53,9 +53,10 @@ What the container can see:
     ORCA_BOX_GIT=rw (env, or ~/.config/orca-box/config) agents can stage and
     commit; anything git could be made to execute on the host stays read-only.
   - a named volume used as $HOME (agent logins), shared by all boxes
-  - your skills, from the one folder ~/.agents/skills, mounted at each
-    place the agents read skills from (~/.agents/skills, ~/.claude/skills,
-    ~/.codex/skills, ~/.pi/agent/skills). Read-write, so a skill an agent
+  - your skills, from the one folder ~/.agents/skills, mounted in the box
+    at ~/.agents/skills; ~/.claude/skills, ~/.codex/skills and
+    ~/.pi/agent/skills are links to it, so every agent reads the same
+    skills and each skill is found once. Read-write, so a skill an agent
     installs in a box is in your home folder (live both ways: nothing to
     restart). ORCA_BOX_SKILLS=ro makes it read-only, ORCA_BOX_SKILLS=0
     shares nothing. Note that with the default your host agents run the

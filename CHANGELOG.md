@@ -7,6 +7,20 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The skills no longer collide in a box. The host's `~/.agents/skills`
+  was mounted at all four places the agents read skills from, and an
+  agent that reads two of them found every skill twice: pi reads both
+  `~/.pi/agent/skills` and `~/.agents/skills`, so it started with one
+  `"<name>" collision` warning per skill and skipped half of them.
+
+  The folder is mounted once now, at `~/.agents/skills`, and
+  `~/.claude/skills`, `~/.codex/skills` and `~/.pi/agent/skills` are
+  links to it in the box's home volume: the same four places, one set of
+  files. A box that had skills of its own in one of those places keeps
+  them, moved aside to `<place>.box-local` (a mount used to hide them),
+  and orca-box says so when it does that.
+
 ## [1.10.7]
 
 ### Changed
