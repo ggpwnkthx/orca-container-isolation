@@ -273,6 +273,7 @@ export async function uninstall(options: SetupOptions): Promise<void> {
   removeLegacyCommands(bin);
   removeLegacyTimer();
   removeIfThere(join(bin, isWindows() ? "orca-box.cmd" : "orca-box"));
+  removeIfThere(join(bin, SHELL_COMMAND));
   if (isWindows()) {
     const removed = changeUserPath("remove", bin);
     if (removed === "removed") say(`Removed ${bin} from your PATH`);
@@ -589,6 +590,7 @@ export function installFiles(target: Paths, source: string): void {
   installProgramFile(source, target.program);
   removeLegacyCommands(target.bin);
   installCommand(target.bin, target.program);
+  installShellCommand(target.bin, target.program);
   writeFileSync(target.containerfile, containerfile());
   // The recipe for the harness images: the base image, plus one agent.
   writeFileSync(target.harnessContainerfile, harnessContainerfile());
@@ -623,6 +625,52 @@ export function installCommand(bin: string, program: string): void {
     return;
   }
   symlinkSync(program, link);
+}
+
+/** The command that opens a shell in the box, for Orca's terminal panes. */
+export const SHELL_COMMAND = "orca-box-shell";
+
+/**
+ * The text of the orca-box-shell command.
+ *
+ * Orca starts a pane's shell itself, without a shell of its own, so what
+ * it is given has to be a program rather than a command line: Settings →
+ * Terminal → Terminal shell → Custom shell. Orca passes -l (a login
+ * shell), which bash in the box takes, and anything else Orca adds goes to
+ * bash as well.
+ */
+export function shellCommandText(program: string): string {
+  return `#!/bin/sh
+# ${SHELL_COMMAND}: a shell in the box of the folder it is started in.
+#
+# Point Orca's Settings -> Terminal -> Terminal shell -> Custom shell at
+# this file to open Orca's terminal panes in a box. Orca passes -l, which
+# bash in the box takes as a login shell; any other arguments go to it too.
+exec ${shWord(program)} bash "$@"
+`;
+}
+
+/** A path as one sh word, quoted whatever it contains. */
+function shWord(path: string): string {
+  return `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Write the orca-box-shell command.
+ *
+ * Not on Windows: Orca starts a pane's shell itself there too, but a .cmd
+ * file cannot be started without a shell, and a Windows pane's shell is a
+ * Windows shell whatever this file says.
+ */
+export function installShellCommand(bin: string, program: string): void {
+  if (isWindows()) return;
+  const dest = join(bin, SHELL_COMMAND);
+  // Written beside the destination and moved into place, so that a pane
+  // already running the old one keeps it until it exits.
+  const tmp = `${dest}.${process.pid}.tmp`;
+  writeFileSync(tmp, shellCommandText(program));
+  chmodSync(tmp, 0o755);
+  renameSync(tmp, dest);
 }
 
 /** Take away the command per subcommand older versions installed. */
@@ -763,6 +811,8 @@ function printSummary(
   plain(`      ${cmd} archive`);
   plain("    (boxes also delete themselves after 2 minutes with nothing running).");
   plain();
+  plain(" 5. " + terminalStep());
+  plain();
   plain(" orca-box updates itself, checking at most once an hour; run");
   plain(` ${cmd} update --agents --orca to refresh the agent images and Orca too.`);
 }
@@ -776,6 +826,31 @@ function printSummary(
 function typedCommand(): string {
   const { bin, program } = paths();
   return isWindows() ? `"${program}"` : quoteCommandPath(join(bin, "orca-box"));
+}
+
+/**
+ * What to say about Orca's own terminal panes.
+ *
+ * orca-box cannot set this: Orca keeps the setting to itself (no command
+ * and no socket method writes it), so it stays a step for the person. The
+ * command makes it one field to fill in, and it takes Orca's -l, so the
+ * arguments can be left alone.
+ */
+function terminalStep(): string {
+  if (isWindows()) {
+    return (
+      "Orca's terminal panes stay Windows shells, so orca-box-shell is not\n" +
+      "    installed here; for a shell in the box, run orca-box bash (or add a\n" +
+      "    custom agent in Orca with that command)."
+    );
+  }
+  const shell = join(paths().bin, SHELL_COMMAND);
+  return (
+    "Optional: open Orca's terminal panes in a box. Orca has no setting\n" +
+    "    orca-box can write, so do it in Settings → Terminal → Terminal shell →\n" +
+    `    Custom shell: ${shell}\n` +
+    '    (Shell arguments can stay "-l (default)".)'
+  );
 }
 
 function appStep(options: SetupOptions, dest: string, runningFrom: string): string {

@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installFiles } from "../src/lib/setup.ts";
+import { installFiles, shellCommandText } from "../src/lib/setup.ts";
 import { paths, type Paths } from "../src/lib/paths.ts";
 
 const realPlatform = process.platform;
@@ -79,8 +79,11 @@ describe("the installed files", () => {
       // The program is the .exe, in the program's own folder.
       expect(readFileSync(target.program, "utf8")).toBe("the program\n");
 
-      // One .cmd file that runs the program, and nothing else.
+      // One .cmd file that runs the program, and nothing else: the shell
+      // command is a POSIX program, and a Windows pane's shell is a
+      // Windows shell.
       expect(readdirSync(target.bin)).toEqual(["orca-box.cmd"]);
+      expect(existsSync(join(target.bin, "orca-box-shell"))).toBe(false);
       const text = readFileSync(join(target.bin, "orca-box.cmd"), "utf8");
       expect(text).toContain(`"${target.program}" %*`);
 
@@ -107,7 +110,7 @@ describe("the installed files", () => {
         const link = join(target.bin, "orca-box");
         expect(lstatSync(link).isSymbolicLink()).toBe(true);
         expect(readlinkSync(link)).toBe(target.program);
-        expect(readdirSync(target.bin)).toEqual(["orca-box"]);
+        expect(readdirSync(target.bin).sort()).toEqual(["orca-box", "orca-box-shell"]);
 
         // Installing again replaces the link.
         installFiles(target, source);
@@ -117,6 +120,57 @@ describe("the installed files", () => {
       }
     },
   );
+});
+
+describe("the shell command", () => {
+  test.skipIf(process.platform === "win32")(
+    "is a program that opens a shell in the box",
+    () => {
+      const { dir, source, target } = scratch();
+      try {
+        installFiles(target, source);
+
+        const shell = join(target.bin, "orca-box-shell");
+        const text = readFileSync(shell, "utf8");
+        // Orca starts it itself, without a shell of its own: a program,
+        // and one that takes the -l Orca passes.
+        expect(text.startsWith("#!/bin/sh\n")).toBe(true);
+        expect(text).toContain(`exec '${target.program}' bash "$@"`);
+        expect(lstatSync(shell).mode & 0o111).toBe(0o111);
+
+        // Installing again rewrites it, and leaves nothing behind.
+        installFiles(target, source);
+        expect(readFileSync(shell, "utf8")).toBe(text);
+        expect(readdirSync(target.bin).sort()).toEqual(["orca-box", "orca-box-shell"]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "quotes a program path that has a quote in it",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "orca-box-shell-"));
+      try {
+        const program = join(dir, "it's orca-box");
+        expect(shellCommandText(program)).toContain(`exec '${dir}/it'\\''s orca-box' bash "$@"`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test("is not written on Windows", () => {
+    pretendWindows();
+    const { dir, source, target } = scratch();
+    try {
+      installFiles(target, source);
+      expect(existsSync(join(target.bin, "orca-box-shell"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("on a Windows machine", () => {
