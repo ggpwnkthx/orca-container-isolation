@@ -480,6 +480,39 @@ which copies it to `~/.config/orca-box/browser-auth` on `host` (or to
 the folder after a second colon). orca-box on that host mounts its own
 copy, the same way.
 
+### A browser you can see and drive
+
+Sometimes a snapshot is not enough: a sign-in that wants a code, a
+captcha, or a page you want to watch while an agent works on it. Then the
+box starts a browser of its own and shows it to you as a web page.
+
+```sh
+box-browser screen            # --port N  --profile DIR  --url URL  --site SITE  --install
+```
+
+It starts a full Chromium with a profile of its own
+(`~/.cache/orca-box-browser/profile`, in the home folder, so a sign-in is
+still there in the next box), and serves a page that shows what the
+browser renders and passes on your clicks, keys and scrolling. The image
+has only the headless shell, so `screen` needs a full Chromium: if there
+is none, `box-browser screen --install` fetches one into the home folder.
+
+A box publishes no ports, so the box dials out and you open the page on
+your own machine — in Orca's browser, or any other:
+
+```sh
+# in the box, as box-browser screen prints
+ssh -R 8080:127.0.0.1:8080 you@host.containers.internal
+# on your machine
+open http://127.0.0.1:8080/
+```
+
+`--site SITE` starts it with the cookies of an exported state already in
+the profile; `--url` opens a page. It listens on loopback only and has no
+password: whoever can reach the port drives that browser, signed in as
+its profile, so tunnel it and do not bind it to a network. Ctrl-C closes
+the browser properly, which is what writes the profile to disk.
+
 ### Containers in the box
 
 On a Podman host the agents can run containers inside their box: `podman`,
