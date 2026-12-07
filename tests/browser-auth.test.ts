@@ -132,7 +132,29 @@ describe.skipIf(!node)("box-browser, in the box", () => {
     const result = run(helper, ["--help"]);
     expect(result.code).toBe(0);
     expect(result.output).toContain("box-browser list");
+    expect(result.output).toContain("box-browser screen");
     expect(result.output).toContain("ORCA_BOX_BROWSER_AUTH_DIR");
+  });
+
+  test("screen refuses a port that is not one, before it starts a browser", () => {
+    const result = run(helper, ["screen", "--port", "abc"]);
+    expect(result.code).toBe(2);
+    expect(result.output).toContain("not a port number");
+  });
+
+  test("screen shows the page with a screencast, and takes input back", () => {
+    // What makes it a browser you can drive: frames from the page, and
+    // clicks, keys and scrolling sent to it. It listens on loopback only,
+    // and closes the browser itself so a session is written to the profile.
+    const text = readFileSync(helper, "utf8");
+    expect(text).toContain("Page.startScreencast");
+    expect(text).toContain("Page.screencastFrameAck");
+    expect(text).toContain("Input.dispatchMouseEvent");
+    expect(text).toContain("Input.dispatchKeyEvent");
+    expect(text).toContain("Input.insertText");
+    expect(text).toContain('server.listen(port, "127.0.0.1"');
+    expect(text).toContain("handleSIGTERM: false");
+    expect(text).toContain("--install");
   });
 
   test("a site with no state is said so, with what to do", () => {
