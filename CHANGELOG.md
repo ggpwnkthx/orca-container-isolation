@@ -7,6 +7,24 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.12]
+
+### Added
+- `box-browser screen`: a browser of the box's own that you can see and
+  drive from somewhere else. It starts a full Chromium with a profile in
+  the home folder (`~/.cache/orca-box-browser/profile`, so a sign-in is
+  there in the next box) and serves a page that shows what it renders
+  (a DevTools screencast) and passes on clicks, keys and scrolling. A box
+  publishes no ports, so it prints an `ssh -R` line to run in the box; the
+  page is then opened on your machine, in Orca's browser or any other.
+  `--site` starts it signed in from an exported state, `--url` opens a
+  page, and `--install` fetches the full Chromium the image does not
+  have. It listens on loopback only and has no password.
+
+  The browser is closed properly on Ctrl-C, which is what writes the
+  profile to disk: Playwright's own signal handling ends it abruptly, and
+  an abrupt end loses a session that was only in memory.
+
 ## [1.10.11]
 
 ### Changed
