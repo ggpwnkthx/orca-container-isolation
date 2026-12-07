@@ -90,11 +90,33 @@ describe.skipIf(!node)("the exporter, on the host", () => {
   });
 
   test("it says how to start a browser when none answers", () => {
-    // Port 1 is not a debugging port on anything.
-    const result = run(exporter, ["--cdp", "http://127.0.0.1:1", "--domain", "example.com"]);
-    expect(result.code).toBe(2);
-    expect(result.output).toContain("no browser answered");
-    expect(result.output).toContain("--remote-debugging-port");
+    // Port 1 is not a debugging port on anything. The folder is one of the
+    // test's own: in a box, the default one is a read-only mount.
+    const dir = mkdtempSync(join(tmpdir(), "orca-box-export-"));
+    try {
+      const result = run(exporter, ["--cdp", "http://127.0.0.1:1", "--domain", "example.com", "--out", dir]);
+      expect(result.code).toBe(2);
+      expect(result.output).toContain("no browser answered");
+      expect(result.output).toContain("--remote-debugging-port");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("it says where to run it when the folder cannot be written to", () => {
+    // In a box the states are mounted read-only: the exporter is meant for
+    // the machine the browser is on, and says so rather than throwing.
+    const dir = mkdtempSync(join(tmpdir(), "orca-box-export-"));
+    const file = join(dir, "not-a-folder");
+    writeFileSync(file, "x");
+    try {
+      const result = run(exporter, ["--cdp", "http://127.0.0.1:1", "--domain", "example.com", "--out", file]);
+      expect(result.code).toBe(2);
+      expect(result.output).toContain("cannot be written to");
+      expect(result.output).toContain("--push ssh:HOST");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("it refuses to write cookies into a git repository", () => {

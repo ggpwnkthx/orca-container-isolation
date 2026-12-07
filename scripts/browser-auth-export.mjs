@@ -376,8 +376,17 @@ async function main() {
   const out = resolve(options.out);
   // Before anything is made: a folder inside a repository is refused.
   refuseRepository(out);
-  mkdirSync(out, { recursive: true, mode: 0o700 });
-  chmodSync(out, 0o700);
+  try {
+    mkdirSync(out, { recursive: true, mode: 0o700 });
+    chmodSync(out, 0o700);
+  } catch (err) {
+    fail(
+      `${out} cannot be written to (${err.code ?? err.message}).\n` +
+        "    This runs on the machine where the browser you are signed in to is:\n" +
+        "    in a box that folder is mounted read-only, so run it on the host and\n" +
+        "    use --push ssh:HOST to send the states to the box's machine.",
+    );
+  }
 
   const devtools = await Devtools.connect(await browserSocketUrl(options.cdp));
   let made = "";
