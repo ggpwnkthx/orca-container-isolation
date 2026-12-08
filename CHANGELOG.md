@@ -7,6 +7,20 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.13]
+
+### Added
+- `orca-box-shell`, written next to the `orca-box` command by setup (and
+  by every update, which runs setup): a one-line program that runs
+  `orca-box bash`, so Orca's own terminal panes can open in a box. Point
+  Settings → Terminal → Terminal shell → Custom shell at it; Shell
+  arguments can stay `-l (default)`, which it passes on to bash in the box.
+
+  orca-box cannot set that setting itself: Orca exposes no command and no
+  socket method that writes `terminalDefaultShell`, so the installer's
+  summary says where to do it. The command is not installed on Windows,
+  where a pane's shell is a Windows shell.
+
 ## [1.10.12]
 
 ### Added
