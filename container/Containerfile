@@ -17,6 +17,13 @@ FROM registry.fedoraproject.org/fedora:45
 # native npm packages, Node 24 with npm and yarn, and the GitHub CLI,
 # plus the everyday tools the node image used to bring along.
 #
+# libicu and OpenSSL are here for the same reason: native modules and
+# runtimes that link against them (ICU's C library, libssl) instead of
+# bundling their own. Fedora has no package called libssl: openssl-libs
+# is the one that carries libssl.so, and openssl brings the command
+# line tool. Both are named so that the image says what it depends on,
+# rather than leaving it to whatever happens to pull them in.
+#
 # nodejs24-full-i18n is ICU's data for Node. Fedora's Node is built with
 # only a small part of it, and nodejs24 merely recommends the rest, so
 # without weak dependencies it is left out. Then Intl.Segmenter has no
@@ -29,7 +36,7 @@ RUN set -eux; \
       git gh ripgrep fd-find jq python3 python3-pip gcc gcc-c++ make \
       ca-certificates curl wget2-wget less which procps-ng findutils \
       diffutils patch file tar gzip bzip2 xz zip unzip openssh-clients \
-      hostname bubblewrap; \
+      hostname bubblewrap libicu openssl openssl-libs; \
     dnf clean all; \
     rm -rf /var/cache/dnf /var/cache/libdnf5; \
     node --version; npm --version; fd --version; \
