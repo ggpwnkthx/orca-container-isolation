@@ -173,6 +173,7 @@ Uninstalling also puts back the agent commands Orca had before. Without
 | --- | --- |
 | `~/.local/share/orca-box/` | the program and its data |
 | `~/.local/bin/orca-box` | the `orca-box` command (a link to the above) |
+| `~/.local/bin/orca-box-shell` | `orca-box bash`: a shell in the box, for Orca's terminal panes (Linux and macOS) |
 | `~/.config/orca-box/` | the settings |
 | `~/AppImages/` | the Orca app itself (Linux) |
 | `~/Applications/Orca.app` | the Orca app itself (macOS) |
@@ -226,6 +227,33 @@ A path with a space in it is quoted, so that the shell reads it as one
 word. With `--yolo`, the agents are set to Yolo permissions as well —
 except pi, which has no permission mode in Orca: for it, the permission is
 left as it was.
+
+### Orca's terminal panes
+
+Setup also writes `orca-box-shell` next to the `orca-box` command (Linux and
+macOS). It is one line: it runs `orca-box bash`, so a shell opens in the box
+of the folder it is started in, and it passes on whatever arguments it is
+given — including the `-l` Orca adds for a login shell.
+
+Orca can open its own terminal panes in a box with it, in
+**Settings → Terminal → Terminal shell → Custom shell**:
+
+```
+/home/you/.local/bin/orca-box-shell
+```
+
+Shell arguments can stay `-l (default)`. orca-box cannot set this itself:
+Orca has no command and no socket method that writes the setting, so it is
+a step for you. Orca starts a pane's shell itself, without a shell of its
+own, which is why this is a program and not a command line to type into the
+field.
+
+It is global: every new local terminal pane in every workspace then opens in
+a box, in that workspace's base-image box (not in a running agent's box, which
+is an image of its own). A pane Orca opens *with* a command — an agent tab, a
+quick command — may type that command before the box's shell is there. On
+Windows a pane's shell is a Windows shell, so `orca-box-shell` is not
+installed there; run `orca-box bash` for a shell in the box.
 
 ## How it works
 
