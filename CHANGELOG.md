@@ -7,6 +7,17 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.10.14]
+
+### Changed
+- The agent image names `libicu`, `openssl` and `openssl-libs` in its
+  package list, for the native modules and runtimes that link against
+  ICU's C library and libssl instead of bundling their own. A
+  self-contained .NET program is one of them: the Bicep CLI that
+  `az bicep install` puts in `~/.azure/bin` stops at startup without
+  ICU, and the box's user cannot install it there. Rebuild with
+  `orca-box update --agents` to get it.
+
 ## [1.10.13]
 
 ### Added
